@@ -35,3 +35,5 @@ docker compose up --build
 Open <https://raithanna.com>. Caddy obtains and renews the HTTPS certificate and forwards traffic to Nginx, which routes `/api` and `/uploads` requests to the backend container. The backend is not published directly. Uploaded files and TLS certificates are stored in Docker volumes.
 
 The backend requires `DATABASE_URL`, `JWT_SECRET`, and `ADMIN_PASSWORD` and will fail to start if configuration is missing or the JWT/admin secrets are too short. Compose restricts CORS to `https://raithanna.com` and enables HTTPS-only admin cookies. Hibernate validates the schema; provision/migrate the Neon schema before deploying. Back up the `backend_uploads` volume and Neon data separately.
+
+The frontend uses `VITE_API_BASE_URL=/api` in its single local `.env` file. Vite proxies that path to `localhost:8080` during development; the production Nginx container proxies it to the backend service. Do not commit `.env` files or put credentials in frontend variables.

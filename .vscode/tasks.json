@@ -153,6 +153,26 @@
 			],
 			"isBackground": false,
 			"problemMatcher": []
+		},
+		{
+			"label": "Sync local admin credentials",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				".vscode/sync-local-admin-env.cjs"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Inspect local env variable names",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				".vscode/sync-local-admin-env.cjs"
+			],
+			"isBackground": false,
+			"problemMatcher": []
 		}
 	]
 }

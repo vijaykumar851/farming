@@ -173,6 +173,19 @@
 			],
 			"isBackground": false,
 			"problemMatcher": []
+		},
+		{
+			"label": "Update Git origin URL",
+			"type": "shell",
+			"command": "git",
+			"args": [
+				"remote",
+				"set-url",
+				"origin",
+				"https://github.com/AppEqual-Ecom/raithanna-web.git"
+			],
+			"isBackground": false,
+			"problemMatcher": []
 		}
 	]
 }

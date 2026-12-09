@@ -75,7 +75,7 @@ public class LandListing {
     @Column(columnDefinition = "TEXT")
     private String leaseConditions;
 
-    @Column(length = 255)
+    @Column(columnDefinition = "TEXT")
     private String ownershipDocument;
 
     @Column(columnDefinition = "TEXT")

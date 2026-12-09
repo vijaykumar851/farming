@@ -2,7 +2,7 @@ import {
   resolveUploadedFileUrl,
   saveSoilReportDocument,
   soilTestingApi,
-  vendorServiceApi,
+  uploadFileToS3,
 } from '../../../services/api.js';
 import { getCurrentUser } from '../../../services/authSession.js';
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -75,15 +75,10 @@ function getDocumentValidationError(documentFile) {
 }
 
 async function uploadSoilReportDocument(documentFile) {
-  const uploadResponse = await vendorServiceApi.uploadFile(documentFile)
-  const uploadedFile = uploadResponse?.data || uploadResponse
-  const uploadedUrl = uploadedFile?.url || uploadedFile?.fileUrl
-  if (!uploadedUrl) {
-    throw new Error('The uploaded soil report document did not return a file URL.')
-  }
+  const uploadedUrl = await uploadFileToS3(documentFile)
   return {
     url: uploadedUrl,
-    name: uploadedFile.originalName || documentFile.name,
+    name: documentFile.name,
   }
 }
 

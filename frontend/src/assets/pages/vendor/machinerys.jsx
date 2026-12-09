@@ -3,6 +3,7 @@ import {
   buyerOrderApi,
   notificationMessageApi,
   resolveUploadedFileUrl,
+  uploadFileToS3,
   vendorServiceApi,
 } from "../../../services/api.js";
 import { memoryStore } from "../../../services/dataStore.js";
@@ -579,23 +580,12 @@ export default function Machinery() {
     }
 
     try {
-      const uploadRes = await vendorServiceApi.uploadFile(file);
-      const url = uploadRes?.url || uploadRes?.fileUrl || uploadRes?.data?.url;
-      if (url) {
-        setImagePreview(resolveUploadedFileUrl(url));
-        return;
-      }
+      const url = await uploadFileToS3(file);
+      setImagePreview(resolveUploadedFileUrl(url));
     } catch (err) {
-      console.warn("Backend image upload fallback to local preview:", err.message);
+      console.error("Unable to upload the machinery image to S3.", err);
+      setImageError("Unable to upload the machine image. Please try again.");
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setImagePreview(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   }
 
   async function handleAddListing(event) {

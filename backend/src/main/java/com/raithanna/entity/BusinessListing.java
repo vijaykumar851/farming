@@ -119,7 +119,7 @@ public class BusinessListing {
     @JsonAlias({"image", "imageUrl"})
     private String image;
 
-    @Column(length = 255)
+    @Column(columnDefinition = "TEXT")
     private String photo;
 
     @Column(columnDefinition = "TEXT")

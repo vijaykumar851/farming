@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { landService, leaseApplicationService } from '../../../services/tenancyService.js';
-import { resolveUploadedFileUrl, vendorServiceApi } from '../../../services/api.js';
+import { resolveUploadedFileUrl, uploadFileToS3 } from '../../../services/api.js';
 import { AUTH_CHANGE_EVENT, getCurrentUser, initAuthSession } from '../../../services/authSession.js';
 import {
   Plus,
@@ -526,13 +526,9 @@ export default function Landlord() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const uploadRes = await vendorServiceApi.uploadFile(file);
-      const rawUrl = uploadRes?.data?.url || uploadRes?.url || uploadRes?.data || '';
-      const uploadedUrl = resolveUploadedFileUrl(typeof rawUrl === 'string' ? rawUrl : '');
-      if (uploadedUrl) {
-        setPhotoPreview(uploadedUrl);
-        setNewLand((prev) => ({ ...prev, photo: uploadedUrl }));
-      }
+      const uploadedUrl = resolveUploadedFileUrl(await uploadFileToS3(file));
+      setPhotoPreview(uploadedUrl);
+      setNewLand((prev) => ({ ...prev, photo: uploadedUrl }));
     } catch (err) {
       alert('Unable to upload land photo: ' + (err?.message || 'Upload failed'));
     }

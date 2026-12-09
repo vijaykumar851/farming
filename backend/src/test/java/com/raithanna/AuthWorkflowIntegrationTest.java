@@ -19,6 +19,7 @@ import com.raithanna.service.AgentService;
 import com.raithanna.service.AuthService;
 import com.raithanna.service.CropDiseaseService;
 import com.raithanna.service.OtpService;
+import com.raithanna.service.S3StorageService;
 import com.raithanna.service.UserService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,6 +84,9 @@ class AuthWorkflowIntegrationTest {
 
     @MockBean
     private UserRepository userRepository;
+
+    @MockBean
+    private S3StorageService s3StorageService;
 
     @MockBean
     private AgentService agentService;

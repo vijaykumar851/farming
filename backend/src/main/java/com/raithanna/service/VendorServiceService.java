@@ -22,6 +22,9 @@ public class VendorServiceService {
     @Autowired
     private MachineryRequestRepository machineryRequestRepository;
 
+    @Autowired
+    private S3StorageService s3StorageService;
+
     public List<VendorService> getAllServices() {
         return vendorServiceRepository.findAllByOptionalType(null);
     }
@@ -145,6 +148,8 @@ public class VendorServiceService {
     public void deleteService(String id) {
         VendorService existing = vendorServiceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Vendor service not found: " + id));
+        s3StorageService.deleteFile(existing.getImageUrl());
+        s3StorageService.deleteFile(existing.getDocumentUrl());
         vendorServiceRepository.delete(existing);
     }
 

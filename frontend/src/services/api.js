@@ -264,6 +264,16 @@ export const vendorServiceApi = {
   },
 };
 
+export async function uploadFileToS3(file) {
+  const response = await vendorServiceApi.uploadFile(file);
+  const uploadedFile = response?.data || response;
+  const url = uploadedFile?.url || uploadedFile?.fileUrl;
+  if (typeof url !== 'string' || !url.startsWith('https://')) {
+    throw new Error('The S3 upload did not return a valid HTTPS file URL.');
+  }
+  return url;
+}
+
 // 9. Agent Operations APIs
 export const agentApi = {
   getFarmerProfiles: () => api.get('/agent/farmer-profiles'),

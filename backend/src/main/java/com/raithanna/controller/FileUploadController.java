@@ -1,32 +1,22 @@
 package com.raithanna.controller;
 
 import com.raithanna.dto.ApiResponse;
+import com.raithanna.service.S3StorageService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/upload")
 public class FileUploadController {
 
-    private final Path uploadDir = Paths.get("uploads").toAbsolutePath().normalize();
+    private final S3StorageService s3StorageService;
 
-    public FileUploadController() {
-        try {
-            Files.createDirectories(uploadDir);
-        } catch (IOException e) {
-            System.err.println("Could not create upload directory: " + e.getMessage());
-        }
+    public FileUploadController(S3StorageService s3StorageService) {
+        this.s3StorageService = s3StorageService;
     }
 
     @PostMapping
@@ -35,23 +25,12 @@ public class FileUploadController {
             return ResponseEntity.badRequest().body(ApiResponse.error("Please select a file to upload."));
         }
 
-        try {
-            String originalFilename = StringUtils.cleanPath(file.getOriginalFilename() != null ? file.getOriginalFilename() : "file");
-            String extension = "";
-            int extIndex = originalFilename.lastIndexOf(".");
-            if (extIndex > 0) {
-                extension = originalFilename.substring(extIndex);
-            }
-
-            String storedFilename = UUID.randomUUID().toString() + extension;
-            Path targetLocation = uploadDir.resolve(storedFilename);
-            Files.copy(file.getInputStream(), targetLocation, StandardCopyOption.REPLACE_EXISTING);
-
-            String fileUrl = "/uploads/" + storedFilename;
-            return ResponseEntity.ok(ApiResponse.success("File uploaded successfully",
-                    Map.of("url", fileUrl, "filename", storedFilename, "originalName", originalFilename)));
-        } catch (IOException ex) {
-            return ResponseEntity.internalServerError().body(ApiResponse.error("Failed to store file: " + ex.getMessage()));
-        }
+        String originalFilename = StringUtils.hasText(file.getOriginalFilename())
+                ? StringUtils.cleanPath(file.getOriginalFilename())
+                : "file";
+        String fileUrl = s3StorageService.uploadFile(file);
+        String storedFilename = fileUrl.substring(fileUrl.lastIndexOf('/') + 1);
+        return ResponseEntity.ok(ApiResponse.success("File uploaded successfully",
+                Map.of("url", fileUrl, "filename", storedFilename, "originalName", originalFilename)));
     }
 }

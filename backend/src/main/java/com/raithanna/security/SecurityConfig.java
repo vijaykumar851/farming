@@ -57,7 +57,6 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/bridge/snapshot", "/api/bridge/script.js").permitAll()
                 .requestMatchers("/api/bridge/sync").authenticated()
-                .requestMatchers("/uploads/**").permitAll()
 
                 // Public catalog and market price reads
                 .requestMatchers(HttpMethod.GET, "/api/daily-updates").permitAll()

@@ -33,7 +33,7 @@ import {
 } from '../../../services/businessListings.js'
 import { landService } from '../../../services/tenancyService.js'
 import { getCurrentUser, AUTH_CHANGE_EVENT, initAuthSession } from '../../../services/authSession.js'
-import { resolveUploadedFileUrl, vendorServiceApi } from '../../../services/api.js'
+import { resolveUploadedFileUrl, uploadFileToS3 } from '../../../services/api.js'
 import {
   FARM_VISIT_REQUESTS_UPDATED_EVENT,
   fetchFarmVisitRequests,
@@ -621,31 +621,14 @@ export default function BusinessDashboard() {
     }
 
     try {
-      const uploadResponse = await vendorServiceApi.uploadFile(file)
-      const url = uploadResponse?.url || uploadResponse?.fileUrl || uploadResponse?.data?.url
-      if (url) {
-        setProjectImageUrl(resolveUploadedFileUrl(url))
-        setIsProjectImageUploading(false)
-        return
-      }
+      const url = await uploadFileToS3(file)
+      setProjectImageUrl(resolveUploadedFileUrl(url))
     } catch (uploadError) {
-      console.warn('Project image upload fallback to local preview:', uploadError)
-    }
-
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setProjectImageUrl(reader.result)
-      } else {
-        setProjectImageError('Unable to load the selected image.')
-      }
+      console.error('Unable to upload the project image to S3.', uploadError)
+      setProjectImageError('Unable to upload the selected image. Please try again.')
+    } finally {
       setIsProjectImageUploading(false)
     }
-    reader.onerror = () => {
-      setProjectImageError('Unable to load the selected image.')
-      setIsProjectImageUploading(false)
-    }
-    reader.readAsDataURL(file)
   }
 
   const loadRequestStats = useCallback(async () => {

@@ -24,6 +24,9 @@ public class LandTenancyService {
     @Autowired
     private LeaseApplicationRepository leaseApplicationRepository;
 
+    @Autowired
+    private S3StorageService s3StorageService;
+
     public List<LandListing> getAllLands() {
         return landListingRepository.findAllByOrderByCreatedAtDesc();
     }
@@ -123,6 +126,9 @@ public class LandTenancyService {
 
     public void deleteLandListing(String id) {
         LandListing existing = getLandById(id);
+        s3StorageService.deleteFile(existing.getImageUrl());
+        s3StorageService.deleteFile(existing.getOwnershipDocument());
+        s3StorageService.deleteFile(existing.getSoilTestReport());
         landListingRepository.delete(existing);
     }
 

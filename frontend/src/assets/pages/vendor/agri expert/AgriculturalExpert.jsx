@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { cropDiseaseApi, userApi } from '../../../../services/api.js';
+import { cropDiseaseApi, uploadFileToS3, userApi } from '../../../../services/api.js';
 import { getCurrentUser, setCurrentUser } from '../../../../services/authSession.js';
 import {
   Activity, AlertTriangle, CalendarDays, CheckCircle2, ClipboardList,
@@ -26,15 +26,6 @@ const ACCEPTED_REPORT_FILE_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'text/plain',
 ]);
-
-function readReportFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error || new Error('Could not read the report attachment.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 function loadDashboardData() {
   const data = { requests: [], reports: [], error: '' };
@@ -180,7 +171,7 @@ export default function AgriculturalExpert() {
       if (reportFile?.size) {
         report.attachmentName = reportFile.name;
         report.attachmentType = reportFile.type || 'application/octet-stream';
-        report.attachmentDataUrl = await readReportFile(reportFile);
+        report.attachmentDataUrl = await uploadFileToS3(reportFile);
       }
       await sendCropDiseaseReport(report);
       await fetchLiveDashboardData();

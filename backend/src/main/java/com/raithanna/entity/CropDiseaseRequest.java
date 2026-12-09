@@ -48,7 +48,7 @@ public class CropDiseaseRequest {
     @Column(length = 100)
     private String affectedArea;
 
-    @Column(length = 255)
+    @Column(columnDefinition = "TEXT")
     private String photo;
 
     @Column(columnDefinition = "TEXT")

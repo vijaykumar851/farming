@@ -8,26 +8,12 @@ import {
   getCropDiseaseRequests,
   syncFarmerCropDiseaseData,
 } from '../../../services/cropDiseaseRequests.js'
+import { uploadFileToS3 } from '../../../services/api.js'
 import { AUTH_CHANGE_EVENT, getCurrentUser } from '../../../services/authSession.js'
 
 const fieldClass =
   'w-full rounded-xl border border-[#d7e0eb] bg-white px-4 py-3 text-sm text-[#17243a] outline-none placeholder:text-[#8b9bb3] focus:border-green-700 focus:ring-2 focus:ring-green-100'
 const MAX_CROP_PHOTO_SIZE = 700 * 1024
-
-function readPhotoDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result)
-      } else {
-        reject(new Error('Could not read the crop photograph.'))
-      }
-    }
-    reader.onerror = () => reject(reader.error || new Error('Could not read the crop photograph.'))
-    reader.readAsDataURL(file)
-  })
-}
 
 function getFarmerDetails() {
   let user = null
@@ -185,7 +171,7 @@ export default function CropDisease() {
 
     try {
       const currentFarmer = getFarmerDetails()
-      const photoDataUrl = (photoFile && photoFile.size > 0) ? await readPhotoDataUrl(photoFile) : ''
+      const photoUrl = (photoFile && photoFile.size > 0) ? await uploadFileToS3(photoFile) : ''
 
       const newCaseData = {
         ...currentFarmer,
@@ -195,8 +181,8 @@ export default function CropDisease() {
         affectedArea: String(formData.get('affectedArea') || '').trim(),
         symptoms: String(formData.get('symptoms') || '').trim(),
         photo: photoFile?.name || '',
-        photoDataUrl: photoDataUrl,
-        photoUrl: photoDataUrl,
+        photoDataUrl: photoUrl,
+        photoUrl,
         status: 'Pending',
         isDemo: false,
       }

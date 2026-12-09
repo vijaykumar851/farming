@@ -18,3 +18,12 @@ Production-ready Spring Boot 3.3.5 backend built with Java 17, Spring Data JPA, 
 - **Database:** PostgreSQL (Neon supported)
 - **Build Tool:** Maven 3.9.9 (Maven Wrapper `mvnw` included)
 
+## AWS S3 file uploads
+
+Uploads are stored in the `raithanna` S3 bucket. Set `AWS_ACCESS_KEY` and
+`AWS_SECRET_KEY` in the repository-root `.env.local` file (used by Docker
+Compose) or as environment variables in the backend deployment. Do not commit
+AWS credentials. The configured bucket must allow public reads for the returned
+`https://raithanna.s3.us-east-1.amazonaws.com/{key}` URLs to be publicly
+accessible.
+

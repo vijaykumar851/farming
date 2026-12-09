@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { notificationMessageApi, vendorServiceApi, userApi } from '../../../services/api.js';
+import { notificationMessageApi, uploadFileToS3, vendorServiceApi, userApi } from '../../../services/api.js';
 import { memoryStore } from '../../../services/dataStore.js';
 import { getCurrentUser, setCurrentUser, initAuthSession, AUTH_CHANGE_EVENT } from '../../../services/authSession.js';
 import {
@@ -1080,7 +1080,7 @@ export function FarmLabour({ user, vendorProfile, requests = [], onUpdateProfile
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
                     if (!file.type.startsWith('image/')) {
@@ -1093,14 +1093,13 @@ export function FarmLabour({ user, vendorProfile, requests = [], onUpdateProfile
                       e.target.value = '';
                       return;
                     }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      if (typeof reader.result === 'string') {
-                        setFormData((current) => ({ ...current, imageUrl: reader.result }));
-                      }
-                    };
-                    reader.onerror = () => alert('Unable to load the selected image.');
-                    reader.readAsDataURL(file);
+                    try {
+                      const imageUrl = await uploadFileToS3(file);
+                      setFormData((current) => ({ ...current, imageUrl }));
+                    } catch (error) {
+                      console.error('Unable to upload the crew image to S3.', error);
+                      alert('Unable to upload the selected image. Please try again.');
+                    }
                   }}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                 />

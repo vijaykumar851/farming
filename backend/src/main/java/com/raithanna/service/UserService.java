@@ -16,6 +16,9 @@ public class UserService {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private S3StorageService s3StorageService;
+
     public List<User> getAllUsers() {
         return userRepository.findAll();
     }
@@ -96,6 +99,7 @@ public class UserService {
 
     public void deleteProfile(Long id) {
         User user = getUserById(id);
+        s3StorageService.deleteFile(user.getProfileImage());
         userRepository.delete(user);
     }
 }

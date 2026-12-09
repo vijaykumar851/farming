@@ -8,7 +8,7 @@ import {
   updateBusinessListing,
   BUSINESS_LISTING_UPDATED_EVENT,
 } from '../../../services/businessListings.js'
-import { buyerOrderApi, notificationMessageApi, resolveUploadedFileUrl } from '../../../services/api.js'
+import { buyerOrderApi, notificationMessageApi, resolveUploadedFileUrl, uploadFileToS3 } from '../../../services/api.js'
 import { farmingTypeHierarchy } from './farmingTypes.js'
 import { getCurrentUser, AUTH_CHANGE_EVENT, initAuthSession } from '../../../services/authSession.js'
 
@@ -48,18 +48,12 @@ function readLatestCropListing() {
   }
 }
 
-function readPhoto(file) {
+async function uploadPhoto(file) {
   if (!file || file.size === 0) return Promise.resolve('')
   if (file.size > 700 * 1024) {
-    return Promise.reject(new Error('Please choose a crop photo smaller than 700 KB.'))
+    throw new Error('Please choose a crop photo smaller than 700 KB.')
   }
-
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
-    reader.onerror = () => reject(new Error('The selected crop photo could not be read.'))
-    reader.readAsDataURL(file)
-  })
+  return uploadFileToS3(file)
 }
 
 function formatPrice(value) {
@@ -212,7 +206,7 @@ export default function SellCrop() {
     try {
       const user = getCurrentUser()
       const photoFile = formData.get('photos')
-      const image = await readPhoto(photoFile)
+      const image = await uploadPhoto(photoFile)
       const farmerLocation = formData.get('location') || [user?.village, user?.mandal, user?.district].filter(Boolean).join(', ') || 'Telangana'
       const cropName = formData.get('crop')
       const selectedOrganicStatus = formData.get('organicStatus') || ''

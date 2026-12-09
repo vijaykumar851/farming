@@ -11,7 +11,7 @@ import {
   Warehouse,
 } from 'lucide-react'
 import machineryImage from '../../images/Agricultural Machinery.png'
-import { resolveUploadedFileUrl } from '../../../services/api.js'
+import { resolveUploadedFileUrl, uploadFileToS3 } from '../../../services/api.js'
 import { AUTH_CHANGE_EVENT, getCurrentUser, initAuthSession } from '../../../services/authSession.js'
 import {
   BUSINESS_LISTING_UPDATED_EVENT,
@@ -203,7 +203,7 @@ function InventoryListingCard({ listing, expanded, onToggle, cardRef }) {
             </span>
             <span className="absolute right-4 top-4 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-[#526258]">
               <BadgeCheck aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 text-[#16894f]" />
-              Saved temporarily
+              Saved
             </span>
           </div>
 
@@ -345,7 +345,7 @@ function FacilityListingCard({ listing, serviceType, expanded, onToggle, cardRef
         </span>
         <span className="absolute right-4 top-4 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-[#526258]">
           <BadgeCheck aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 text-[#16894f]" />
-          Saved temporarily
+          Saved
         </span>
       </div>
 
@@ -499,7 +499,7 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
         return
       }
 
-      setPhoto({ name: file.name, preview: reader.result })
+      setPhoto({ name: file.name, file, preview: reader.result })
       setMessage('')
     }
     reader.onerror = () => setMessage('Unable to read that photo. Please choose another one.')
@@ -576,6 +576,15 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
     }
 
     const formData = new FormData(form)
+    let imageUrl
+    try {
+      imageUrl = await uploadFileToS3(photo.file)
+    } catch (error) {
+      console.error('Unable to upload the inventory photo to S3.', error)
+      setMessage('Unable to upload your photo. Please try again.')
+      return
+    }
+
     const itemType = formData.get('itemType')
     const newListing = {
       category: isSaplingService ? 'Saplings' : inventoryCategory,
@@ -591,7 +600,7 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
       location: formData.get('location'),
       description: formData.get('description'),
       photo: photo.name,
-      image: photo.preview,
+      image: imageUrl,
       company: getListingOwnerName(),
       listingSource: 'Farmer',
     }

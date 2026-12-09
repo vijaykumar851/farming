@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { notificationMessageApi, userApi, vendorServiceApi } from '../../../services/api.js';
+import { notificationMessageApi, uploadFileToS3, userApi, vendorServiceApi } from '../../../services/api.js';
 import { getCurrentUser, setCurrentUser, initAuthSession, AUTH_CHANGE_EVENT } from '../../../services/authSession.js';
 import { getFencingServices, saveFencingServices, syncFencingServices, deleteFencingService } from '../../../services/fencingServices.js';
 import {
@@ -543,20 +543,12 @@ export function FencingVendor({ user, vendorProfile, requests = [], onUpdateRequ
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const uploadRes = await vendorServiceApi.uploadFile(file);
-      const url = uploadRes?.url || uploadRes?.fileUrl || uploadRes?.data?.url;
-      if (url) {
-        setFormData((prev) => ({ ...prev, imageUrl: url }));
-        return;
-      }
+      const imageUrl = await uploadFileToS3(file);
+      setFormData((prev) => ({ ...prev, imageUrl }));
     } catch (err) {
-      console.warn('Backend image upload fallback to local preview:', err);
+      console.error('Unable to upload the fencing service image to S3.', err);
+      window.alert('Unable to upload the fencing service image. Please try again.');
     }
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setFormData((prev) => ({ ...prev, imageUrl: reader.result }));
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e) => {

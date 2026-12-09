@@ -17,6 +17,9 @@ public class BusinessListingService {
     @Autowired
     private BusinessListingRepository businessListingRepository;
 
+    @Autowired
+    private S3StorageService s3StorageService;
+
     public List<BusinessListing> getListingsByType(String type) {
         if (type == null || type.isBlank()) {
             type = "crops";
@@ -218,6 +221,9 @@ public class BusinessListingService {
 
     public void deleteListing(String type, String id) {
         BusinessListing existing = getListingById(id);
+        s3StorageService.deleteFile(existing.getImageUrl());
+        s3StorageService.deleteFile(existing.getImage());
+        s3StorageService.deleteFile(existing.getPhoto());
         businessListingRepository.delete(existing);
     }
 }

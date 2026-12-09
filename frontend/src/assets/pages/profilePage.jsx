@@ -8,7 +8,7 @@ import {
   logoutUser,
   setCurrentUser,
 } from '../../services/authSession.js'
-import { userApi } from '../../services/api.js'
+import { uploadFileToS3, userApi } from '../../services/api.js'
 
 function getLocation(user) {
   return [user.village, user.mandal, user.district, user.state]
@@ -133,7 +133,7 @@ export default function ProfilePage() {
     }
   }
 
-  function handleImageChange(event) {
+  async function handleImageChange(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
@@ -148,34 +148,23 @@ export default function ProfilePage() {
       return
     }
 
-    const reader = new FileReader()
-    reader.onload = async () => {
-      if (typeof reader.result !== 'string') {
-        setMessage('Unable to read that image. Please choose another one.')
-        return
+    try {
+      setIsSavingProfile(true)
+      if (!user?.mobile) {
+        throw new Error('Account mobile number is missing.')
       }
-
-      try {
-        setIsSavingProfile(true)
-        if (!user?.mobile) {
-          throw new Error('Account mobile number is missing.')
-        }
-        const response = await userApi.updateProfile(user.mobile, { profileImage: reader.result })
-        const updatedUser = response?.data || { ...user, profileImage: reader.result }
-        setCurrentUser(updatedUser)
-        setUser(updatedUser)
-        setMessage('Your profile photo has been updated.')
-      } catch (error) {
-        console.error('Could not save the profile photo.', error)
-        setMessage(error?.message || 'Unable to save the profile photo. Please choose a smaller image.')
-      } finally {
-        setIsSavingProfile(false)
-      }
+      const profileImage = await uploadFileToS3(file)
+      const response = await userApi.updateProfile(user.mobile, { profileImage })
+      const updatedUser = response?.data || { ...user, profileImage }
+      setCurrentUser(updatedUser)
+      setUser(updatedUser)
+      setMessage('Your profile photo has been updated.')
+    } catch (error) {
+      console.error('Could not save the profile photo.', error)
+      setMessage(error?.message || 'Unable to save the profile photo. Please try again.')
+    } finally {
+      setIsSavingProfile(false)
     }
-    reader.onerror = () => {
-      setMessage('Unable to read that image. Please choose another one.')
-    }
-    reader.readAsDataURL(file)
   }
 
   const name = user?.fullName || user?.name || 'Your Profile'

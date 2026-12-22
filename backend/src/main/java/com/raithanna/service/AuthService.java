@@ -12,8 +12,13 @@ import com.raithanna.exception.ResourceNotFoundException;
 import com.raithanna.repository.UserRepository;
 import com.raithanna.security.JwtTokenProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -43,32 +48,56 @@ public class AuthService {
     @Autowired
     private OtpService otpService;
 
+    private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
     public String sendOtp(OtpRequest request) {
         return otpService.generateOtp(request.getMobile());
     }
 
     /**
-     * Verifies OTP and checks registration & profile completion status in MySQL.
+     * Logs a user in with either a mobile number + password or the legacy OTP flow.
      * Never auto-creates accounts or overwrites registered user roles.
      */
     public AuthResponse login(LoginRequest request) {
         String mobile = request.getMobile().trim();
+
+        if (StringUtils.hasText(request.getPassword())) {
+            return loginWithPassword(request, mobile);
+        }
+
+        if (!StringUtils.hasText(request.getOtp())) {
+            throw new BadRequestException("Please enter your password or request an OTP.");
+        }
+
         otpService.verifyOtp(mobile, request.getOtp());
 
         User user = userRepository.findByMobile(mobile).orElse(null);
         if (user == null) {
-            AuthResponse unregistered = new AuthResponse();
-            unregistered.setRegistered(false);
-            unregistered.setProfileComplete(false);
-            unregistered.setNextAction("REGISTER");
-            unregistered.setMobile(mobile);
-            unregistered.setRole(request.getRole());
-            unregistered.setVendorType(request.getVendorType());
-            return unregistered;
+            return unregisteredResponse(request, mobile);
         }
 
-        if ("Suspended".equalsIgnoreCase(user.getStatus()) || "Banned".equalsIgnoreCase(user.getStatus())) {
-            throw new ForbiddenException("Your account is currently " + user.getStatus() + ". Please contact support.");
+        assertAccountActive(user);
+
+        String token = jwtTokenProvider.generateToken(
+                user.getMobile(),
+                user.getRole(),
+                user.getId(),
+                user.getVendorType(),
+                user.getVendorTypes()
+        );
+        return mapToAuthResponse(user, token);
+    }
+
+    private AuthResponse loginWithPassword(LoginRequest request, String mobile) {
+        User user = userRepository.findByMobile(mobile).orElse(null);
+        if (user == null) {
+            return unregisteredResponse(request, mobile);
+        }
+
+        assertAccountActive(user);
+
+        if (!matchesPassword(request.getPassword(), user.getPassword())) {
+            throw new BadRequestException("Invalid mobile number or password.");
         }
 
         String token = jwtTokenProvider.generateToken(
@@ -79,6 +108,41 @@ public class AuthService {
                 user.getVendorTypes()
         );
         return mapToAuthResponse(user, token);
+    }
+
+    private AuthResponse unregisteredResponse(LoginRequest request, String mobile) {
+        AuthResponse unregistered = new AuthResponse();
+        unregistered.setRegistered(false);
+        unregistered.setProfileComplete(false);
+        unregistered.setNextAction("REGISTER");
+        unregistered.setMobile(mobile);
+        unregistered.setRole(request.getRole());
+        unregistered.setVendorType(request.getVendorType());
+        return unregistered;
+    }
+
+    private void assertAccountActive(User user) {
+        if ("Suspended".equalsIgnoreCase(user.getStatus()) || "Banned".equalsIgnoreCase(user.getStatus())) {
+            throw new ForbiddenException("Your account is currently " + user.getStatus() + ". Please contact support.");
+        }
+    }
+
+    /**
+     * Accepts BCrypt-hashed passwords and plain-text values saved by older builds.
+     */
+    private boolean matchesPassword(String rawPassword, String storedPassword) {
+        if (!StringUtils.hasText(rawPassword) || !StringUtils.hasText(storedPassword)) {
+            return false;
+        }
+        if (storedPassword.startsWith("$2a$")
+                || storedPassword.startsWith("$2b$")
+                || storedPassword.startsWith("$2y$")) {
+            return passwordEncoder.matches(rawPassword, storedPassword);
+        }
+        return MessageDigest.isEqual(
+                rawPassword.getBytes(StandardCharsets.UTF_8),
+                storedPassword.getBytes(StandardCharsets.UTF_8)
+        );
     }
 
     /**
@@ -103,7 +167,8 @@ public class AuthService {
         user.setDistrict(trimToNull(request.getDistrict()));
         user.setMandal(trimToNull(request.getMandal()));
         user.setVillage(trimToNull(request.getVillage()));
-        user.setPassword(request.getPassword());
+        String rawPassword = trimToNull(request.getPassword());
+        user.setPassword(rawPassword == null ? null : passwordEncoder.encode(rawPassword));
         user.setStatus("Active");
 
         if ("Vendor".equalsIgnoreCase(normalizedRole)) {

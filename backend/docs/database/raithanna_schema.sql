@@ -302,7 +302,19 @@ CREATE TABLE `admin_settings` (
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 17. Notifications Table
+-- 17. Help & Complaints Table
+CREATE TABLE IF NOT EXISTS `help_complaints` (
+    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `name` VARCHAR(120) NOT NULL,
+    `phone` VARCHAR(10) NOT NULL,
+    `topic` VARCHAR(100) NOT NULL,
+    `message` TEXT NOT NULL,
+    `submitted_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `status` VARCHAR(30) NOT NULL DEFAULT 'Open',
+    INDEX `idx_help_complaints_submitted_at` (`submitted_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 18. Notifications Table
 DROP TABLE IF EXISTS `notifications`;
 CREATE TABLE `notifications` (
     `id` VARCHAR(100) PRIMARY KEY,

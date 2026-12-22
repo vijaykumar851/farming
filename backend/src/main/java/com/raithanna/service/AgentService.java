@@ -528,7 +528,7 @@ public class AgentService {
             int totalRequests = userNeeds.size() + userProduce.size() + userRequests.size();
             profile.put("requestsCount", totalRequests);
 
-            String crop = "General Farming";
+            String crop = "Not specified";
             String farmSize = "Not specified";
             String soil = "Not specified";
             String stage = "";
@@ -554,6 +554,7 @@ public class AgentService {
             }
 
             profile.put("crop", crop);
+            profile.put("activeCrop", crop);
             profile.put("primaryCrop", crop);
             profile.put("farmSize", farmSize);
             profile.put("soil", soil);
@@ -583,8 +584,10 @@ public class AgentService {
             profile.put("role", "Farmer");
             profile.put("status", need.getStatus() != null ? need.getStatus() : "Active");
             profile.put("location", resolveFarmerLocation(fId, fMob));
-            profile.put("crop", need.getCrop() != null ? need.getCrop() : "Produce");
-            profile.put("primaryCrop", need.getCrop());
+            String activeCrop = StringUtils.hasText(need.getCrop()) ? need.getCrop() : "Not specified";
+            profile.put("crop", activeCrop);
+            profile.put("activeCrop", activeCrop);
+            profile.put("primaryCrop", activeCrop);
             profile.put("farmSize", need.getLandSize() != null ? need.getLandSize() : "Not specified");
             profile.put("soil", need.getSoil() != null ? need.getSoil() : "Not specified");
             profile.put("stage", need.getStage() != null ? need.getStage() : "");

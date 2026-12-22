@@ -24,7 +24,7 @@ const navigationGroups = [
       { label: 'Farmer Profiles', href: '/agent/farmer-profiles', icon: Sprout },
       { label: 'Farmer Requests', href: '/agent/requests', icon: UsersRound },
       { label: 'Vendor Profile', href: '/agent/vendor-profile', icon: Store },
-      { label: 'Vendor Data', href: '/agent/vendor-data', icon: Warehouse },
+      { label: 'Marketplace Listings', href: '/agent/vendor-data', icon: Warehouse },
       { label: 'Vendor Matching', href: '/agent/vendor-matching', icon: BadgeCheck },
     ],
   },
@@ -32,7 +32,7 @@ const navigationGroups = [
     title: 'Operations',
     items: [
       { label: 'Daily Updates', href: '/agent/daily-updates', icon: CloudSun },
-      { label: 'Completed Requests', href: '/agent/completed', icon: BarChart3 },
+      { label: 'Request History', href: '/agent/completed', icon: BarChart3 },
     ],
   },
 ]

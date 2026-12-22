@@ -16,6 +16,9 @@ public class UserService {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private CloudinaryService cloudinaryService;
+
     public List<User> getAllUsers() {
         return userRepository.findAll();
     }
@@ -32,6 +35,7 @@ public class UserService {
 
     public User updateProfile(String mobile, Map<String, Object> updates) {
         User user = getUserByMobile(mobile);
+        String oldProfileImage = user.getProfileImage();
 
         if (updates.containsKey("fullName") && updates.get("fullName") != null) user.setFullName(String.valueOf(updates.get("fullName")));
         if (updates.containsKey("ownerName") && updates.get("ownerName") != null) {
@@ -48,7 +52,11 @@ public class UserService {
         if (updates.containsKey("mandal")) user.setMandal((String) updates.get("mandal"));
         if (updates.containsKey("village")) user.setVillage((String) updates.get("village"));
         if (updates.containsKey("address")) user.setAddress((String) updates.get("address"));
-        if (updates.containsKey("profileImage")) user.setProfileImage((String) updates.get("profileImage"));
+        if (updates.containsKey("profileImage")) {
+            String profileImage = (String) updates.get("profileImage");
+            CloudinaryService.rejectInlineImageData(profileImage);
+            user.setProfileImage(profileImage);
+        }
         if (updates.containsKey("tagline")) user.setTagline((String) updates.get("tagline"));
         if (updates.containsKey("experienceYears")) user.setExperienceYears(String.valueOf(updates.get("experienceYears")));
         if (updates.containsKey("licenseNumber")) user.setLicenseNumber(String.valueOf(updates.get("licenseNumber")));
@@ -74,7 +82,11 @@ public class UserService {
 
         user.setProfileCompleted(user.hasRequiredProfileFields());
         user.setUpdatedAt(LocalDateTime.now());
-        return userRepository.save(user);
+        User savedUser = userRepository.save(user);
+        if (!java.util.Objects.equals(oldProfileImage, savedUser.getProfileImage())) {
+            cloudinaryService.deleteImage(oldProfileImage);
+        }
+        return savedUser;
     }
 
     public User updateUserStatus(Long id, String status) {
@@ -97,5 +109,6 @@ public class UserService {
     public void deleteProfile(Long id) {
         User user = getUserById(id);
         userRepository.delete(user);
+        cloudinaryService.deleteImage(user.getProfileImage());
     }
 }

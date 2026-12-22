@@ -8,6 +8,8 @@ import com.raithanna.repository.LeaseApplicationRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -23,6 +25,9 @@ public class LandTenancyService {
 
     @Autowired
     private LeaseApplicationRepository leaseApplicationRepository;
+
+    @Autowired
+    private CloudinaryService cloudinaryService;
 
     public List<LandListing> getAllLands() {
         return landListingRepository.findAllByOrderByCreatedAtDesc();
@@ -82,12 +87,14 @@ public class LandTenancyService {
         if (listing.getCreatedAt() == null) listing.setCreatedAt(LocalDateTime.now());
         String resolvedLocation = buildLandLocation(listing);
         if (!resolvedLocation.isEmpty()) listing.setLocation(resolvedLocation);
+        CloudinaryService.rejectInlineImageData(listing.getImageUrl());
 
         return landListingRepository.save(listing);
     }
 
     public LandListing updateLandListing(String id, LandListing updates) {
         LandListing existing = getLandById(id);
+        String oldImageUrl = existing.getImageUrl();
 
         if (updates.getSurveyNumber() != null) existing.setSurveyNumber(updates.getSurveyNumber());
         if (updates.getLandName() != null) existing.setLandName(updates.getLandName());
@@ -111,19 +118,27 @@ public class LandTenancyService {
         if (updates.getSoilTestReport() != null) existing.setSoilTestReport(updates.getSoilTestReport());
         if (updates.getNearbyFacilities() != null) existing.setNearbyFacilities(updates.getNearbyFacilities());
         if (updates.getAvailable() != null) existing.setAvailable(updates.getAvailable());
-        if (updates.getImageUrl() != null) existing.setImageUrl(updates.getImageUrl());
+        if (updates.getImageUrl() != null) {
+            CloudinaryService.rejectInlineImageData(updates.getImageUrl());
+            existing.setImageUrl(updates.getImageUrl());
+        }
 
         if (updates.getLocation() == null && (updates.getVillage() != null || updates.getMandal() != null || updates.getDistrict() != null || updates.getState() != null)) {
             String resolvedLocation = buildLandLocation(existing);
             if (!resolvedLocation.isEmpty()) existing.setLocation(resolvedLocation);
         }
 
-        return landListingRepository.save(existing);
+        LandListing savedListing = landListingRepository.save(existing);
+        if (!java.util.Objects.equals(oldImageUrl, savedListing.getImageUrl())) {
+            deleteImageAfterCommit(oldImageUrl);
+        }
+        return savedListing;
     }
 
     public void deleteLandListing(String id) {
         LandListing existing = getLandById(id);
         landListingRepository.delete(existing);
+        deleteImageAfterCommit(existing.getImageUrl());
     }
 
     public List<LeaseApplication> getTenantApplications(String tenantPhone) {
@@ -182,5 +197,21 @@ public class LandTenancyService {
 
         app.setSampleAgreementJson(sampleAgreement);
         return leaseApplicationRepository.save(app);
+    }
+
+    private void deleteImageAfterCommit(String imageUrl) {
+        if (imageUrl == null || imageUrl.isBlank()) return;
+
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            cloudinaryService.deleteImage(imageUrl);
+            return;
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                cloudinaryService.deleteImage(imageUrl);
+            }
+        });
     }
 }

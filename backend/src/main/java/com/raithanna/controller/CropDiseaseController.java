@@ -4,11 +4,14 @@ import com.raithanna.dto.ApiResponse;
 import com.raithanna.entity.CropDiseaseReport;
 import com.raithanna.entity.CropDiseaseRequest;
 import com.raithanna.security.AuthenticatedUser;
+import com.raithanna.service.CloudinaryService;
 import com.raithanna.service.CropDiseaseService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -18,6 +21,9 @@ public class CropDiseaseController {
 
     @Autowired
     private CropDiseaseService cropDiseaseService;
+
+    @Autowired
+    private CloudinaryService cloudinaryService;
 
     @GetMapping("/requests")
     public ResponseEntity<ApiResponse<List<CropDiseaseRequest>>> getAllRequests() {
@@ -31,6 +37,31 @@ public class CropDiseaseController {
 
     @PostMapping("/requests")
     public ResponseEntity<ApiResponse<CropDiseaseRequest>> createRequest(@RequestBody CropDiseaseRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Crop disease request created", cropDiseaseService.addRequest(request)));
+    }
+
+    @DeleteMapping("/requests/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteRequest(
+            @PathVariable String id,
+            Authentication authentication) {
+        AuthenticatedUser actor = authentication != null
+                && authentication.getPrincipal() instanceof AuthenticatedUser authenticatedUser
+                ? authenticatedUser
+                : null;
+        cropDiseaseService.deleteRequest(id, actor);
+        return ResponseEntity.ok(ApiResponse.success("Crop disease request deleted", null));
+    }
+
+    @PostMapping(value = "/requests", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<CropDiseaseRequest>> createRequestWithImage(
+            @RequestPart("request") CropDiseaseRequest request,
+            @RequestPart(value = "photo", required = false) MultipartFile photo) {
+        if (photo != null && !photo.isEmpty()) {
+            String photoUrl = cloudinaryService.uploadImage(photo);
+            request.setPhoto(photo.getOriginalFilename());
+            request.setPhotoUrl(photoUrl);
+            request.setPhotoDataUrl(photoUrl);
+        }
         return ResponseEntity.ok(ApiResponse.success("Crop disease request created", cropDiseaseService.addRequest(request)));
     }
 

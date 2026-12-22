@@ -18,6 +18,7 @@ import com.raithanna.service.AdminService;
 import com.raithanna.service.AgentService;
 import com.raithanna.service.AuthService;
 import com.raithanna.service.CropDiseaseService;
+import com.raithanna.service.CloudinaryService;
 import com.raithanna.service.OtpService;
 import com.raithanna.service.UserService;
 import jakarta.servlet.http.Cookie;
@@ -92,6 +93,9 @@ class AuthWorkflowIntegrationTest {
 
     @MockBean
     private CropDiseaseService cropDiseaseService;
+
+    @MockBean
+    private CloudinaryService cloudinaryService;
 
     private final Map<String, User> usersByMobile = new ConcurrentHashMap<>();
     private final AtomicLong idSequence = new AtomicLong(100);

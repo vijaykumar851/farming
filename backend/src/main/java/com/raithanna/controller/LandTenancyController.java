@@ -3,10 +3,13 @@ package com.raithanna.controller;
 import com.raithanna.dto.ApiResponse;
 import com.raithanna.entity.LandListing;
 import com.raithanna.entity.LeaseApplication;
+import com.raithanna.service.CloudinaryService;
 import com.raithanna.service.LandTenancyService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -17,6 +20,9 @@ public class LandTenancyController {
 
     @Autowired
     private LandTenancyService landTenancyService;
+
+    @Autowired
+    private CloudinaryService cloudinaryService;
 
     @GetMapping("/land-listings")
     public ResponseEntity<ApiResponse<List<LandListing>>> getAllLands() {
@@ -45,8 +51,29 @@ public class LandTenancyController {
         return ResponseEntity.ok(ApiResponse.success("Land listing created", landTenancyService.createLandListing(listing)));
     }
 
+    @PostMapping(value = "/land-listings", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<LandListing>> createLandWithImage(
+            @RequestPart("listing") LandListing listing,
+            @RequestPart(value = "image", required = false) MultipartFile image) {
+        if (image != null && !image.isEmpty()) {
+            listing.setImageUrl(cloudinaryService.uploadImage(image));
+        }
+        return ResponseEntity.ok(ApiResponse.success("Land listing created", landTenancyService.createLandListing(listing)));
+    }
+
     @PutMapping("/land-listings/{id}")
     public ResponseEntity<ApiResponse<LandListing>> updateLand(@PathVariable String id, @RequestBody LandListing listing) {
+        return ResponseEntity.ok(ApiResponse.success("Land listing updated", landTenancyService.updateLandListing(id, listing)));
+    }
+
+    @PutMapping(value = "/land-listings/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<LandListing>> updateLandWithImage(
+            @PathVariable String id,
+            @RequestPart("listing") LandListing listing,
+            @RequestPart(value = "image", required = false) MultipartFile image) {
+        if (image != null && !image.isEmpty()) {
+            listing.setImageUrl(cloudinaryService.uploadImage(image));
+        }
         return ResponseEntity.ok(ApiResponse.success("Land listing updated", landTenancyService.updateLandListing(id, listing)));
     }
 

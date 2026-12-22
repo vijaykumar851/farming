@@ -4,12 +4,15 @@ import com.raithanna.dto.ApiResponse;
 import com.raithanna.entity.User;
 import com.raithanna.exception.ForbiddenException;
 import com.raithanna.security.AuthenticatedUser;
+import com.raithanna.service.CloudinaryService;
 import com.raithanna.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -20,6 +23,9 @@ public class UserController {
 
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private CloudinaryService cloudinaryService;
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'AGENT')")
@@ -62,6 +68,28 @@ public class UserController {
             updates.remove("role");
             updates.remove("status");
             updates.remove("vendorApprovalStatus");
+        }
+        return ResponseEntity.ok(ApiResponse.success("Profile updated", userService.updateProfile(mobile, updates)));
+    }
+
+    @PutMapping(value = "/profile", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<User>> updateProfileWithImage(
+            @RequestParam String mobile,
+            @RequestPart("updates") Map<String, Object> updates,
+            @RequestPart(value = "profileImage", required = false) MultipartFile profileImage,
+            Authentication authentication) {
+        AuthenticatedUser actor = extractActor(authentication);
+        if (!actor.admin() && !mobile.equals(actor.mobile())) {
+            throw new ForbiddenException("You can only update your own profile.");
+        }
+        if (!actor.admin()) {
+            updates.remove("role");
+            updates.remove("status");
+            updates.remove("vendorApprovalStatus");
+        }
+        if (profileImage != null && !profileImage.isEmpty()) {
+            updates.put("profileImage", cloudinaryService.uploadImage(profileImage));
         }
         return ResponseEntity.ok(ApiResponse.success("Profile updated", userService.updateProfile(mobile, updates)));
     }

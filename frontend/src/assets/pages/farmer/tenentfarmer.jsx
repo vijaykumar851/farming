@@ -18,6 +18,11 @@ import {
   XCircle,
 } from 'lucide-react';
 
+function normalizePhoneDigits(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
 /* ==========================================================================
    1. APPLICATION STATUS BADGE (Embedded)
    ========================================================================== */
@@ -424,7 +429,7 @@ function LeaseApplicationModal({ isOpen, onClose, land, onSubmit, isSubmitting }
 /* ==========================================================================
    4. LAND LISTING CARD (Embedded)
    ========================================================================== */
-function LandListingCard({ land, myApplication, onApply, onViewAgreement }) {
+function LandListingCard({ land, myApplication, onApply, onViewAgreement, isOwner, authReady }) {
   const isApplied = Boolean(myApplication);
   const status = myApplication?.status || 'Not Applied';
   const hasAgreement =
@@ -497,7 +502,11 @@ function LandListingCard({ land, myApplication, onApply, onViewAgreement }) {
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2">
-            {hasAgreement ? (
+            {!authReady ? null : isOwner ? (
+              <div className="w-full text-center py-2 text-xs font-bold text-gray-500 bg-gray-50 rounded-xl border border-gray-200">
+                Your listing
+              </div>
+            ) : hasAgreement ? (
               <button
                 onClick={() => onViewAgreement(myApplication?.sampleAgreement || myApplication)}
                 className="w-full py-2.5 px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm transition"
@@ -535,6 +544,7 @@ export default function TenantFarmer() {
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
 
   // Modals state
   const [selectedLandForApply, setSelectedLandForApply] = useState(null);
@@ -578,11 +588,13 @@ export default function TenantFarmer() {
     initAuthSession().then((hydratedUser) => {
       if (active) {
         syncAndLoad(hydratedUser || getCurrentUser());
+        setAuthReady(true);
       }
     });
 
     const handleAuthChange = (event) => {
       syncAndLoad(event?.detail ?? getCurrentUser());
+      setAuthReady(true);
     };
     const handleStoreUpdate = () => {
       if (active) {
@@ -685,6 +697,12 @@ export default function TenantFarmer() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {lands.map((land) => {
             const tenantDigits = String(tenantPhone || '').replace(/\D/g, '').slice(-10);
+            const currentUserId = String(currentUser?.id || '').trim();
+            const landOwnerId = String(land.ownerId || '').trim();
+            const ownerDigits = normalizePhoneDigits(land.ownerPhone || land.phone);
+            const isOwner =
+              (currentUserId && landOwnerId === currentUserId) ||
+              (tenantDigits && ownerDigits && ownerDigits === normalizePhoneDigits(tenantDigits));
             const myApp =
               land.applications?.find((a) => tenantDigits && String(a.tenantPhone || '').replace(/\D/g, '').slice(-10) === tenantDigits) ||
               applications.find(
@@ -696,6 +714,8 @@ export default function TenantFarmer() {
                 key={land.id}
                 land={land}
                 myApplication={myApp}
+                isOwner={isOwner}
+                authReady={authReady}
                 onApply={handleOpenApply}
                 onViewAgreement={handleViewAgreement}
               />

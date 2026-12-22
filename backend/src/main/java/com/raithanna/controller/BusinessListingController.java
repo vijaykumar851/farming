@@ -3,9 +3,12 @@ package com.raithanna.controller;
 import com.raithanna.dto.ApiResponse;
 import com.raithanna.entity.BusinessListing;
 import com.raithanna.service.BusinessListingService;
+import com.raithanna.service.CloudinaryService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -15,6 +18,9 @@ public class BusinessListingController {
 
     @Autowired
     private BusinessListingService businessListingService;
+
+    @Autowired
+    private CloudinaryService cloudinaryService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<BusinessListing>>> getListings(
@@ -47,6 +53,17 @@ public class BusinessListingController {
         return ResponseEntity.ok(ApiResponse.success("Listing created", businessListingService.createListing(type, listing)));
     }
 
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<BusinessListing>> createListingWithImage(
+            @RequestParam(defaultValue = "crops") String type,
+            @RequestPart("listing") BusinessListing listing,
+            @RequestPart(value = "image", required = false) MultipartFile image) {
+        if (image != null && !image.isEmpty()) {
+            listing.setImageUrl(cloudinaryService.uploadImage(image));
+        }
+        return ResponseEntity.ok(ApiResponse.success("Listing created", businessListingService.createListing(type, listing)));
+    }
+
     @PostMapping("/batch")
     public ResponseEntity<ApiResponse<List<BusinessListing>>> createBatchListings(@RequestParam(defaultValue = "crops") String type, @RequestBody List<BusinessListing> listings) {
         return ResponseEntity.ok(ApiResponse.success("Batch listings created", businessListingService.createMultipleListings(type, listings)));
@@ -54,6 +71,18 @@ public class BusinessListingController {
 
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<BusinessListing>> updateListing(@RequestParam(defaultValue = "crops") String type, @PathVariable String id, @RequestBody BusinessListing updates) {
+        return ResponseEntity.ok(ApiResponse.success("Listing updated", businessListingService.updateListing(type, id, updates)));
+    }
+
+    @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<BusinessListing>> updateListingWithImage(
+            @RequestParam(defaultValue = "crops") String type,
+            @PathVariable String id,
+            @RequestPart("listing") BusinessListing updates,
+            @RequestPart(value = "image", required = false) MultipartFile image) {
+        if (image != null && !image.isEmpty()) {
+            updates.setImageUrl(cloudinaryService.uploadImage(image));
+        }
         return ResponseEntity.ok(ApiResponse.success("Listing updated", businessListingService.updateListing(type, id, updates)));
     }
 

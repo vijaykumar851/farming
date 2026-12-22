@@ -12,7 +12,7 @@ import {
 import logo from '../images/Logo.png'
 import { getUserVendorTypes, getVendorDestination } from './common/vendorTypes.js'
 import { getUserHomePath } from './common/userHomePath.js'
-import { getCurrentUser, logoutUser } from '../../services/authSession.js'
+import { logoutUser } from '../../services/authSession.js'
 import { notificationMessageApi } from '../../services/api.js'
 import {
   getNotificationUserKeys,
@@ -75,17 +75,20 @@ const languages = [
   { value: 'Kannada', label: 'ಕನ್ನಡ' },
 ]
 
-function Navbar({ activePage }) {
+function Navbar({ activePage, authReady, user }) {
   const [language, setLanguage] = useState('English')
-  const [user, setUser] = useState(null)
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false)
   const [isBusinessMenuOpen, setIsBusinessMenuOpen] = useState(false)
   const profileMenuRef = useRef(null)
   const businessMenuRef = useRef(null)
-  const homePath = getUserHomePath(user)
   const profileName = user?.fullName || user?.name || (user?.mobile ? `+91 ${user.mobile}` : 'My profile')
   const vendorTypes = getUserVendorTypes(user)
+  const homePath = vendorTypes.some(
+    (vendorType) => getVendorDestination(vendorType) === activePage,
+  )
+    ? activePage
+    : getUserHomePath(user)
   const activeVendorType =
     vendorTypes.find((vendorType) => getVendorDestination(vendorType) === activePage) ||
     user?.vendorType ||
@@ -96,22 +99,31 @@ function Navbar({ activePage }) {
     ? 0
     : unreadNotificationCount
 
-  useEffect(() => {
-    function syncUser() {
-      try {
-        setUser(getCurrentUser())
-        setUnreadNotificationCount(0)
-      } catch (error) {
-        console.error('Could not read the saved login session.', error)
-        setUser(null)
-      }
+  function navigateWithinApp(path) {
+    const destination = new URL(path, window.location.href)
+
+    if (destination.origin !== window.location.origin) {
+      window.location.assign(destination.href)
+      return
     }
 
-    syncUser()
-    window.addEventListener('raithanna-auth-change', syncUser)
+    const nextUrl = `${destination.pathname}${destination.search}${destination.hash}`
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`
 
+    if (nextUrl === currentUrl) return
+
+    window.history.pushState({}, '', nextUrl)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+
+  useEffect(() => {
+    function resetUnreadNotificationCount() {
+      setUnreadNotificationCount(0)
+    }
+
+    window.addEventListener('raithanna-auth-change', resetUnreadNotificationCount)
     return () => {
-      window.removeEventListener('raithanna-auth-change', syncUser)
+      window.removeEventListener('raithanna-auth-change', resetUnreadNotificationCount)
     }
   }, [])
 
@@ -171,7 +183,7 @@ function Navbar({ activePage }) {
     return () => {
       active = false
     }
-  }, [activePage, user?.id, user?.mobile, user?.phone, user?.role])
+  }, [activePage, user])
 
   useEffect(() => {
     if (!isProfileMenuOpen) return undefined
@@ -223,7 +235,7 @@ function Navbar({ activePage }) {
 
   function handleLogout() {
     logoutUser().finally(() => {
-      window.location.assign('/')
+      navigateWithinApp('/')
     })
   }
 
@@ -286,9 +298,9 @@ function Navbar({ activePage }) {
 
             return (
               <a
-                className={`relative flex h-full items-center whitespace-nowrap text-[15px] font-medium text-[#26352a] no-underline transition-colors hover:text-[#267444] max-[760px]:min-h-[42px] max-[760px]:text-[13px] ${
+                className={`relative flex h-full items-center whitespace-nowrap text-[15px] font-medium text-[#26352a] no-underline transition-all duration-200 ease-out hover:-translate-y-0.5 hover:text-[#267444] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-[#39895b] after:transition-transform after:duration-200 after:content-[""] hover:after:scale-x-100 max-[760px]:min-h-[42px] max-[760px]:text-[13px] ${
                 activePage === path
-                  ? 'text-[#267444] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-[#39895b] after:content-[""]'
+                  ? 'text-[#267444] after:scale-x-100'
                   : ''
               }`}
                 href={path}
@@ -306,10 +318,10 @@ function Navbar({ activePage }) {
                   aria-controls="business-menu"
                   aria-expanded={isBusinessMenuOpen}
                   aria-haspopup="menu"
-                  className={`flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2e7950] max-[760px]:min-h-[42px] max-[760px]:px-2 max-[760px]:text-[13px] ${
+                  className={`flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-semibold transition duration-200 hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2e7950] max-[760px]:min-h-[42px] max-[760px]:px-2 max-[760px]:text-[13px] ${
                     isBusinessMenuOpen
                       ? 'border-[#b9d9c1] bg-[#eff8ef] text-[#267444]'
-                      : 'border-transparent bg-transparent text-[#26352a] hover:border-[#d6dfd7] hover:text-[#267444]'
+                      : 'border-transparent bg-transparent text-[#26352a] hover:border-[#d6dfd7] hover:bg-[#f1f7f2] hover:text-[#267444]'
                   }`}
                   onClick={() => setIsBusinessMenuOpen((isOpen) => !isOpen)}
                   type="button"
@@ -386,7 +398,7 @@ function Navbar({ activePage }) {
                 aria-label="Switch vendor page"
                 className="max-w-[180px] cursor-pointer bg-transparent text-sm font-medium outline-none max-[760px]:max-w-[125px]"
                 onChange={(event) => {
-                  window.location.assign(getVendorDestination(event.target.value))
+                  navigateWithinApp(getVendorDestination(event.target.value))
                 }}
                 value={activeVendorType}
               >
@@ -489,7 +501,7 @@ function Navbar({ activePage }) {
                 aria-expanded={isProfileMenuOpen}
                 aria-haspopup="menu"
                 aria-controls="profile-menu"
-                className="flex min-h-11 max-w-[220px] items-center gap-2 rounded-xl border border-[#dfe5df] bg-white px-2.5 py-1.5 text-left shadow-sm transition hover:border-[#9bbca5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2e7950] max-[760px]:max-w-[180px] max-[380px]:max-w-[150px]"
+                className="flex min-h-11 max-w-[220px] cursor-pointer items-center gap-2 rounded-xl border border-[#dfe5df] bg-white px-2.5 py-1.5 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:border-[#9bbca5] hover:bg-[#f8fbf8] hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2e7950] max-[760px]:max-w-[180px] max-[380px]:max-w-[150px]"
                 onClick={() => setIsProfileMenuOpen((isOpen) => !isOpen)}
                 type="button"
               >
@@ -541,13 +553,18 @@ function Navbar({ activePage }) {
                 </div>
               )}
             </div>
-          ) : (
+          ) : authReady ? (
             <a
               className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-md border border-[#2e7950] bg-[#2e7950] px-[17px] text-[14px] font-semibold text-white transition-colors hover:bg-[#24633f] max-[760px]:px-[11px] max-[380px]:px-2 max-[380px]:text-xs"
               href="/login"
             >
               Login / Register
             </a>
+          ) : (
+            <span
+              aria-hidden="true"
+              className="h-10 w-[132px] animate-pulse rounded-md bg-gray-100 max-[380px]:w-[110px]"
+            />
           )}
         </div>
       </div>

@@ -2,10 +2,14 @@ package com.raithanna.service;
 
 import com.raithanna.entity.CropDiseaseReport;
 import com.raithanna.entity.CropDiseaseRequest;
+import com.raithanna.exception.ForbiddenException;
+import com.raithanna.exception.ResourceNotFoundException;
 import com.raithanna.repository.CropDiseaseReportRepository;
 import com.raithanna.repository.CropDiseaseRequestRepository;
+import com.raithanna.security.AuthenticatedUser;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -51,8 +55,43 @@ public class CropDiseaseService {
         } else if ((request.getPhotoUrl() == null || request.getPhotoUrl().isBlank()) && request.getPhotoDataUrl() != null) {
             request.setPhotoUrl(request.getPhotoDataUrl());
         }
+        CloudinaryService.rejectInlineImageData(request.getPhotoDataUrl());
+        CloudinaryService.rejectInlineImageData(request.getPhoto());
 
         return requestRepository.save(request);
+    }
+
+    @Transactional
+    public void deleteRequest(String requestId, AuthenticatedUser actor) {
+        CropDiseaseRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Crop disease request not found: " + requestId));
+        if (actor == null || (!actor.admin() && !belongsToActor(request, actor))) {
+            throw new ForbiddenException("You can only delete your own crop disease requests.");
+        }
+
+        reportRepository.deleteAll(reportRepository.findByRequestId(requestId));
+        requestRepository.delete(request);
+    }
+
+    private boolean belongsToActor(CropDiseaseRequest request, AuthenticatedUser actor) {
+        String actorId = actor.id() == null ? "" : String.valueOf(actor.id());
+        if (!actorId.isBlank()
+                && (actorId.equals(request.getFarmerId())
+                || actorId.equals(request.getFarmerKey())
+                || ("farmer-" + actorId).equals(request.getFarmerKey()))) {
+            return true;
+        }
+
+        String actorPhone = normalizePhone(actor.mobile());
+        if (actorPhone.isBlank()) return false;
+        return actorPhone.equals(normalizePhone(request.getFarmerPhone()))
+                || actorPhone.equals(normalizePhone(request.getFarmerKey()));
+    }
+
+    private String normalizePhone(String value) {
+        if (value == null) return "";
+        String digits = value.replaceAll("\\D", "");
+        return digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
     }
 
     public List<CropDiseaseReport> getAllReports() {

@@ -4,30 +4,17 @@ import {
   CROP_DISEASE_REPORTS_STORAGE_KEY,
   CROP_DISEASE_REQUESTS_STORAGE_KEY,
   CROP_DISEASE_UPDATED_EVENT,
+  deleteCropDiseaseRequest,
   getCropDiseaseReports,
   getCropDiseaseRequests,
   syncFarmerCropDiseaseData,
 } from '../../../services/cropDiseaseRequests.js'
+import { uploadImage } from '../../../services/api.js'
 import { AUTH_CHANGE_EVENT, getCurrentUser } from '../../../services/authSession.js'
 
 const fieldClass =
   'w-full rounded-xl border border-[#d7e0eb] bg-white px-4 py-3 text-sm text-[#17243a] outline-none placeholder:text-[#8b9bb3] focus:border-green-700 focus:ring-2 focus:ring-green-100'
 const MAX_CROP_PHOTO_SIZE = 700 * 1024
-
-function readPhotoDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result)
-      } else {
-        reject(new Error('Could not read the crop photograph.'))
-      }
-    }
-    reader.onerror = () => reject(reader.error || new Error('Could not read the crop photograph.'))
-    reader.readAsDataURL(file)
-  })
-}
 
 function getFarmerDetails() {
   let user = null
@@ -97,6 +84,9 @@ export default function CropDisease() {
     readFarmerCaseState(farmer.farmerKey),
   )
   const [message, setMessage] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deletingRequestId, setDeletingRequestId] = useState('')
+  const [pendingDeleteCase, setPendingDeleteCase] = useState(null)
   const [selectedExpertReport, setSelectedExpertReport] = useState(null)
   const [shouldScrollToNewest, setShouldScrollToNewest] = useState(false)
   const newestRequestRef = useRef(null)
@@ -172,6 +162,20 @@ export default function CropDisease() {
     setShouldScrollToNewest(false)
   }, [caseState.cases, shouldScrollToNewest])
 
+  useEffect(() => {
+    if (!pendingDeleteCase || deletingRequestId) return undefined
+
+    function handleDeleteDialogKeyDown(event) {
+      if (event.key === 'Escape') {
+        setPendingDeleteCase(null)
+        setDeleteError('')
+      }
+    }
+
+    window.addEventListener('keydown', handleDeleteDialogKeyDown)
+    return () => window.removeEventListener('keydown', handleDeleteDialogKeyDown)
+  }, [pendingDeleteCase, deletingRequestId])
+
   async function handleSubmit(event) {
     event.preventDefault()
     const form = event.currentTarget
@@ -185,7 +189,7 @@ export default function CropDisease() {
 
     try {
       const currentFarmer = getFarmerDetails()
-      const photoDataUrl = (photoFile && photoFile.size > 0) ? await readPhotoDataUrl(photoFile) : ''
+      const photoUrl = (photoFile && photoFile.size > 0) ? await uploadImage(photoFile) : ''
 
       const newCaseData = {
         ...currentFarmer,
@@ -195,8 +199,8 @@ export default function CropDisease() {
         affectedArea: String(formData.get('affectedArea') || '').trim(),
         symptoms: String(formData.get('symptoms') || '').trim(),
         photo: photoFile?.name || '',
-        photoDataUrl: photoDataUrl,
-        photoUrl: photoDataUrl,
+        photoDataUrl: photoUrl,
+        photoUrl,
         status: 'Pending',
         isDemo: false,
       }
@@ -228,6 +232,22 @@ export default function CropDisease() {
     } catch (error) {
       console.error('Unable to submit the crop disease request.', error)
       setMessage('Could not submit your request. Please try again.')
+    }
+  }
+
+  async function confirmDeleteRequest() {
+    if (!pendingDeleteCase) return
+    const requestId = pendingDeleteCase.id
+    setDeleteError('')
+    setDeletingRequestId(requestId)
+    try {
+      await deleteCropDiseaseRequest(requestId)
+      setPendingDeleteCase(null)
+    } catch (error) {
+      console.error('Unable to delete the crop disease request.', error)
+      setDeleteError('Could not delete this request. Please try again.')
+    } finally {
+      setDeletingRequestId('')
     }
   }
 
@@ -375,27 +395,40 @@ export default function CropDisease() {
                       {cropCase.location || 'Location not provided'}
                     </p>
                   </div>
-                  {cropCase.expertReport ? (
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {cropCase.expertReport ? (
+                      <button
+                        className="inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald-700 px-4 py-2 text-sm font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                        onClick={() => setSelectedExpertReport(cropCase.expertReport)}
+                        type="button"
+                      >
+                        View Report
+                      </button>
+                    ) : (
+                      <div
+                        aria-live="polite"
+                        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800"
+                        role="status"
+                      >
+                        <span aria-hidden="true" className="relative flex h-2.5 w-2.5">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-50" />
+                          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-600" />
+                        </span>
+                        In progress
+                      </div>
+                    )}
                     <button
-                      className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg border border-emerald-700 px-4 py-2 text-sm font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
-                      onClick={() => setSelectedExpertReport(cropCase.expertReport)}
+                      className="inline-flex min-h-10 items-center justify-center rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                      disabled={Boolean(deletingRequestId)}
+                      onClick={() => {
+                        setDeleteError('')
+                        setPendingDeleteCase(cropCase)
+                      }}
                       type="button"
                     >
-                      View Report
+                      {deletingRequestId === cropCase.id ? 'Deleting…' : 'Delete'}
                     </button>
-                  ) : (
-                    <div
-                      aria-live="polite"
-                      className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800"
-                      role="status"
-                    >
-                      <span aria-hidden="true" className="relative flex h-2.5 w-2.5">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-50" />
-                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-600" />
-                      </span>
-                      In progress
-                    </div>
-                  )}
+                  </div>
                 </div>
 
                 <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -482,6 +515,57 @@ export default function CropDisease() {
                 Download {selectedExpertReport.attachmentName || 'attached report'}
               </a>
             )}
+          </section>
+        </div>
+      )}
+      {pendingDeleteCase && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !deletingRequestId) {
+              setPendingDeleteCase(null)
+              setDeleteError('')
+            }
+          }}
+        >
+          <section
+            aria-labelledby="delete-crop-request-title"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            role="dialog"
+          >
+            <h2 className="text-lg font-bold text-gray-900" id="delete-crop-request-title">
+              Delete crop disease request?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-gray-600">
+              This will permanently delete the request for <strong>{pendingDeleteCase.crop || pendingDeleteCase.cropName || 'this crop'}</strong>
+              {' '}and its linked expert report, if available.
+            </p>
+            {deleteError && (
+              <p className="mt-3 text-sm text-red-700" role="alert">{deleteError}</p>
+            )}
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                autoFocus
+                className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={Boolean(deletingRequestId)}
+                onClick={() => {
+                  setPendingDeleteCase(null)
+                  setDeleteError('')
+                }}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={Boolean(deletingRequestId)}
+                onClick={confirmDeleteRequest}
+                type="button"
+              >
+                {deletingRequestId ? 'Deleting…' : 'Delete request'}
+              </button>
+            </div>
           </section>
         </div>
       )}

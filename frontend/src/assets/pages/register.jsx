@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import logo from "../images/Logo.png";
 import RoleChoiceCards from "./common/RoleChoiceCards.jsx";
-import { getVendorDestination, VENDOR_TYPES } from "./common/vendorTypes.js";
+import { VENDOR_TYPES } from "./common/vendorTypes.js";
 import { authApi } from "../../services/api.js";
-import { setCurrentUser } from "../../services/authSession.js";
 
 function getAuthPath(path, role, vendorType, returnTo) {
   const params = new URLSearchParams({ role });
@@ -209,20 +208,18 @@ export default function Register() {
         throw new Error(res?.message || "Registration failed. Please try again.");
       }
 
-      setCurrentUser(backendUser);
-      window.dispatchEvent(new Event("raithanna-auth-change"));
-      const destination = returnTo || (
-        backendUser.role === "Tenant Farmer"
-          ? "/tenant-farmer"
-          : backendUser.role === "Landowner"
-            ? "/landlord"
-            : backendUser.role === "Farmer"
-              ? "/farmer"
-              : backendUser.role === "Agent"
-                ? "/agent"
-                : getVendorDestination(backendUser.vendorType || formData.vendorType)
-      );
-      window.location.assign(destination);
+      const params = new URLSearchParams({
+        registered: "1",
+        mobile: formData.mobile,
+      });
+      if (formData.role) params.set("role", formData.role);
+      const registeredVendorType = backendUser.vendorType || formData.vendorType;
+      if (formData.role === "Vendor" && registeredVendorType) {
+        params.set("vendorType", registeredVendorType);
+      }
+      if (returnTo) params.set("returnTo", returnTo);
+
+      window.location.assign(`/login?${params.toString()}`);
     } catch (error) {
       console.error("Could not complete registration.", error);
       setMessage(

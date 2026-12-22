@@ -15,7 +15,6 @@ import {
 } from '../../../services/api.js'
 import { DailyUpdateCard } from '../notifications.jsx'
 import DailyReports from './dailyreports.jsx'
-import { MachineryCard } from '../vendor/machinerys.jsx'
 import { IrrigationServiceListingCard } from '../vendor/IrrigationServiceListingCard.jsx'
 import {
   DAILY_UPDATES_KEY,
@@ -51,6 +50,7 @@ import {
   IRRIGATION_SERVICES_UPDATED_EVENT,
 } from '../../../services/irrigationServices.js'
 import farmLabourImage from '../../images/FarmLabour.png'
+import machineryImage from '../../images/Agricultural Machinery.png'
 import seedImage from '../../images/seeds.png'
 
 const STORAGE_FACILITY_FALLBACK_IMAGE = 'https://images.pexels.com/photos/39432831/pexels-photo-39432831/free-photo-of-industrial-warehouse-storage-racks-in-burlington.jpeg?auto=compress&cs=tinysrgb&w=1200'
@@ -82,7 +82,125 @@ function getListingPostedTime(listing) {
   return 0
 }
 
-function AgentFencingListingCard({ item, footer }) {
+function PostedByBadge({ sourceLabel }) {
+  if (!sourceLabel) return null
+
+  return (
+    <span
+      className={`inline-flex shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+        sourceLabel === 'Farmer'
+          ? 'bg-amber-50 text-amber-800'
+          : 'bg-sky-50 text-sky-800'
+      }`}
+    >
+      Posted by {sourceLabel}
+    </span>
+  )
+}
+
+function formatListingTime(value) {
+  if (!value) return ''
+
+  const [hours, minutes = '0'] = String(value).split(':')
+  const hourNumber = Number(hours)
+  const minuteNumber = Number(minutes)
+  if (!Number.isFinite(hourNumber) || !Number.isFinite(minuteNumber)) return value
+
+  const date = new Date()
+  date.setHours(hourNumber, minuteNumber, 0, 0)
+  return date.toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+function VendorDataMachineryCard({ listing, sourceLabel, footer }) {
+  const image = resolveUploadedFileUrl(listing.imageUrl || listing.image) || machineryImage
+  const machineName = listing.machineName || listing.name || 'Machinery'
+  const machineType = listing.itemType || listing.category || ''
+  const priceValue = Number(listing.price)
+  const priceUnit = String(listing.priceUnit || 'Day').replace(/^per\s+/i, '').toLowerCase()
+  const price =
+    listing.price !== undefined &&
+    listing.price !== null &&
+    listing.price !== '' &&
+    Number.isFinite(priceValue)
+      ? `₹${priceValue.toLocaleString('en-IN')} per ${priceUnit}`
+      : listing.price || 'Contact for pricing'
+  const quantity = listing.quantity ?? listing.availableMachines
+  const availability = [
+    listing.availableFrom && formatListingTime(listing.availableFrom),
+    listing.availableTo && formatListingTime(listing.availableTo),
+  ].filter(Boolean).join(' - ')
+
+  return (
+    <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#dce7df] bg-white shadow-[0_3px_12px_rgba(27,72,43,0.05)]">
+      <div className="relative h-44 bg-[#f3f7f3]">
+        <img
+          alt={machineName}
+          className="h-full w-full object-cover"
+          loading="lazy"
+          onError={(event) => {
+            event.currentTarget.onerror = null
+            event.currentTarget.src = machineryImage
+          }}
+          src={image}
+        />
+        <span className="absolute right-3 top-3">
+          <PostedByBadge sourceLabel={sourceLabel} />
+        </span>
+      </div>
+      <div className="flex grow flex-col gap-3 p-4">
+        <div>
+          <h3 className="text-base font-bold leading-snug text-[#18271e]">{machineName}</h3>
+          {listing.company && (
+            <p className="mt-1 text-sm text-[#526057]">{listing.company}</p>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
+          <div>
+            <span className="block text-xs text-gray-500">Price</span>
+            <span className="text-base font-extrabold text-emerald-900">{price}</span>
+          </div>
+          {listing.condition && (
+            <span className="rounded-md border border-emerald-200 bg-white px-2 py-1 text-xs font-semibold text-emerald-800">
+              {listing.condition}
+            </span>
+          )}
+        </div>
+        <div className="space-y-1 text-xs text-[#526057]">
+          <p><span className="font-semibold">Location:</span> {listing.location || 'Location not provided'}</p>
+          {machineType && (
+            <p><span className="font-semibold">Machine type:</span> {machineType}</p>
+          )}
+          {quantity !== undefined && quantity !== null && quantity !== '' && (
+            <p><span className="font-semibold">Available machines:</span> {quantity}</p>
+          )}
+          {listing.duration && (
+            <p>
+              <span className="font-semibold">Rental duration:</span>{' '}
+              {listing.duration} {Number(listing.duration) === 1 ? 'day' : 'days'}
+            </p>
+          )}
+          {listing.yearsUsed && (
+            <p><span className="font-semibold">Years used:</span> {listing.yearsUsed}</p>
+          )}
+          {availability && (
+            <p><span className="font-semibold">Available:</span> {availability}</p>
+          )}
+        </div>
+        {listing.description && (
+          <p className="line-clamp-3 rounded-lg border border-gray-100 bg-gray-50 p-2.5 text-xs text-gray-600">
+            {listing.description}
+          </p>
+        )}
+        {footer}
+      </div>
+    </article>
+  )
+}
+
+function AgentFencingListingCard({ item, footer, sourceLabel }) {
   const image = resolveUploadedFileUrl(item.imageUrl)
   const materialSpecs = item.materialSpecs || [
     item.wireGauge,
@@ -110,21 +228,11 @@ function AgentFencingListingCard({ item, footer }) {
               src={image}
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20" />
-          <div className="absolute inset-x-2.5 top-2.5 flex flex-wrap items-start justify-between gap-1">
-            <span className="max-w-full whitespace-normal break-words rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-bold text-emerald-900 shadow-xs">
-              {item.fencingType || item.serviceType || 'Fencing'}
-            </span>
-            {item.warrantyPeriod && (
-              <span className="flex max-w-full items-center whitespace-normal break-words rounded-full bg-white/95 px-2 py-0.5 text-xs font-semibold text-emerald-800 shadow-xs">
-                <ShieldCheck aria-hidden="true" className="mr-1 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                {item.warrantyPeriod}
-              </span>
-            )}
-          </div>
-          <p className="absolute bottom-2 left-3 text-xs font-medium text-emerald-100">
-            Fencing &amp; Boundary Solutions
-          </p>
+          {sourceLabel && (
+            <div className="absolute right-2.5 top-2.5">
+              <PostedByBadge sourceLabel={sourceLabel} />
+            </div>
+          )}
         </div>
 
         <div className="space-y-3 p-4">
@@ -132,6 +240,9 @@ function AgentFencingListingCard({ item, footer }) {
             <h2 className="break-words text-base font-bold leading-snug text-gray-900">
               {item.serviceName || 'Fencing service'}
             </h2>
+            <p className="mt-1 text-xs text-gray-500">
+              {item.fencingType || item.serviceType || 'Fencing'} · Fencing &amp; Boundary Solutions
+            </p>
           </div>
 
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
@@ -185,7 +296,7 @@ function formatLabourWage(value) {
   return Number.isFinite(amount) ? `₹${amount.toLocaleString('en-IN')}` : String(value)
 }
 
-function AgentLabourListingCard({ item, footer }) {
+function AgentLabourListingCard({ item, footer, sourceLabel }) {
   const maleCount = Number(item.maleCount) || 0
   const femaleCount = Number(item.femaleCount) || 0
   const totalWorkers = Number(item.labourCapacity) || maleCount + femaleCount
@@ -222,19 +333,11 @@ function AgentLabourListingCard({ item, footer }) {
             }}
             src={image}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20" />
-          <div className="absolute inset-x-2.5 top-2.5 flex flex-wrap items-start justify-between gap-1">
-            <span className="max-w-full whitespace-normal break-words rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-bold text-emerald-900 shadow-xs">
-              {item.serviceType || 'Farm Labour'}
-            </span>
-            <span className="flex max-w-full items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 text-xs font-semibold text-emerald-800 shadow-xs">
-              <Users aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-              {totalWorkers} Total Workers
-            </span>
-          </div>
-          <p className="absolute bottom-2 left-3 text-xs font-medium text-emerald-100">
-            Farm Labour &amp; Manpower Providers
-          </p>
+          {sourceLabel && (
+            <div className="absolute right-2.5 top-2.5">
+              <PostedByBadge sourceLabel={sourceLabel} />
+            </div>
+          )}
         </div>
 
         <div className="space-y-3 p-4">
@@ -242,6 +345,16 @@ function AgentLabourListingCard({ item, footer }) {
             <h2 className="break-words text-base font-bold leading-snug text-gray-900">
               {item.serviceName || 'Farm labour team'}
             </h2>
+            <p className="mt-1 text-xs text-gray-500">Farm Labour &amp; Manpower Providers</p>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900">
+              {item.serviceType || 'Farm Labour'}
+            </span>
+            <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+              <Users aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              {totalWorkers} Total Workers
+            </span>
           </div>
 
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
@@ -300,7 +413,7 @@ function AgentLabourListingCard({ item, footer }) {
   )
 }
 
-function AgentStorageListingCard({ item, footer }) {
+function AgentStorageListingCard({ item, footer, sourceLabel }) {
   const image = resolveUploadedFileUrl(item.imageUrl || item.image) || STORAGE_FACILITY_FALLBACK_IMAGE
   const rentalPrice = item.rentalPrice ?? item.basePrice
   const hasRentalPrice =
@@ -331,21 +444,10 @@ function AgentStorageListingCard({ item, footer }) {
               <Warehouse aria-hidden="true" className="h-16 w-16 text-emerald-700/50" />
             </div>
           )}
-          {image && <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20" />}
-          <div className="absolute inset-x-2.5 top-2.5 flex flex-wrap items-start justify-between gap-1">
-            <span className="max-w-full whitespace-normal break-words rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-bold text-emerald-900 shadow-xs">
-              {item.storageType || item.serviceType || 'Storage Facility'}
-            </span>
-            {item.storageCapacity && (
-              <span className="max-w-full whitespace-normal break-words rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 shadow-xs">
-                {item.storageCapacity}
-              </span>
-            )}
-          </div>
-          {image && (
-            <p className="absolute bottom-2 left-3 text-xs font-medium text-emerald-100">
-              Storage Providers
-            </p>
+          {sourceLabel && (
+            <div className="absolute right-2.5 top-2.5">
+              <PostedByBadge sourceLabel={sourceLabel} />
+            </div>
           )}
         </div>
 
@@ -353,6 +455,7 @@ function AgentStorageListingCard({ item, footer }) {
           <h2 className="break-words text-base font-bold leading-snug text-gray-900">
             {item.serviceName || 'Storage facility'}
           </h2>
+          <p className="-mt-2 text-xs text-gray-500">Storage Providers</p>
 
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
             <span className="block text-xs text-gray-500">Storage Rent</span>
@@ -364,6 +467,9 @@ function AgentStorageListingCard({ item, footer }) {
           <div className="space-y-1 text-xs text-gray-600">
             {item.storageType && (
               <p className="break-words"><strong>Storage Facility:</strong> {item.storageType}</p>
+            )}
+            {item.storageCapacity && (
+              <p className="break-words"><strong>Capacity:</strong> {item.storageCapacity}</p>
             )}
             {item.buyerTargetCrops && (
               <p className="break-words"><strong>Suitable Crops:</strong> {item.buyerTargetCrops}</p>
@@ -389,7 +495,7 @@ function AgentStorageListingCard({ item, footer }) {
   )
 }
 
-function AgentAgroInputListingCard({ item, footer }) {
+function AgentAgroInputListingCard({ item, footer, sourceLabel }) {
   const savedImage = resolveUploadedFileUrl(item.imageUrl)
   const isDefaultSeedImage =
     !savedImage ||
@@ -439,18 +545,18 @@ function AgentAgroInputListingCard({ item, footer }) {
             }}
             src={image}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20" />
-          <div className="absolute left-2.5 top-2.5">
-            <span className="max-w-full whitespace-normal break-words rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-bold text-emerald-900 shadow-xs">
-              {category}
-            </span>
-          </div>
+          {sourceLabel && (
+            <div className="absolute right-2.5 top-2.5">
+              <PostedByBadge sourceLabel={sourceLabel} />
+            </div>
+          )}
         </div>
 
         <div className="space-y-3 p-4">
           <h2 className="break-words text-base font-bold leading-snug text-gray-900">
             {item.productName || item.serviceName || 'Agro-input product'}
           </h2>
+          <p className="-mt-2 text-xs text-gray-500">{category}</p>
           {(item.location || item.mandal) && (
             <p className="flex items-center gap-1 text-xs text-gray-500">
               <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
@@ -563,11 +669,20 @@ function readKey(key, fallback = []) {
   }
 }
 
+function formatProfileDate(value) {
+  if (!value) return 'Not provided'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? 'Not provided'
+    : date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
 export function FarmerProfilesPage() {
   const [query, setQuery] = useState('')
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser())
   const [farmerProfiles, setFarmerProfiles] = useState([])
   const [requests, setRequests] = useState(() => getAgentRequests(currentUser?.id))
+  const [selectedFarmer, setSelectedFarmer] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -658,11 +773,18 @@ export function FarmerProfilesPage() {
         return {
           id: p.id || p.userId || `${farmerName}-${p.phone || p.mobile || ''}`,
           farmer: farmerName,
+          email: p.email || '',
           location: p.location || [p.village, p.mandal, p.district].filter(Boolean).join(', ') || 'Location not provided',
-          crop: p.crop || p.primaryCrop || 'General Farming',
+          state: p.state || '',
+          district: p.district || '',
+          mandal: p.mandal || '',
+          village: p.village || '',
+          activeCrop: p.activeCrop || p.crop || p.primaryCrop || 'Not specified',
           farmSize: p.farmSize || 'Not specified',
+          soil: p.soil || '',
+          stage: p.stage || '',
           phone: p.phone || p.mobile || 'Pending',
-          status: p.status || 'Active',
+          createdAt: p.createdAt || '',
           role: p.role || 'Farmer',
           requestsCount: reqCount,
         }
@@ -679,11 +801,18 @@ export function FarmerProfilesPage() {
           unique.set(key, {
             id: key,
             farmer: farmerName,
+            email: request.email || '',
             location: request.location || 'Location not provided',
-            crop: request.crop || 'Crop Need',
+            state: request.state || '',
+            district: request.district || '',
+            mandal: request.mandal || '',
+            village: request.village || '',
+            activeCrop: request.activeCrop || request.crop || 'Not specified',
             farmSize: request.farmSize || request.landArea || 'Not specified',
+            soil: request.soil || '',
+            stage: request.stage || '',
             phone: request.phone || request.farmerPhone || 'Pending',
-            status: 'Active',
+            createdAt: request.createdAt || '',
             role: 'Farmer',
             requestsCount: requests.filter((r) => (r.farmer || r.farmerName) === farmerName).length,
           })
@@ -694,11 +823,11 @@ export function FarmerProfilesPage() {
   }, [farmerProfiles, requests])
 
   const filtered = profiles.filter((item) =>
-    `${item.farmer || ''} ${item.location || ''} ${item.crop || ''} ${item.phone || ''}`.toLowerCase().includes((query || '').toLowerCase()),
+    `${item.farmer || ''} ${item.email || ''} ${item.location || ''} ${item.activeCrop || ''} ${item.phone || ''}`.toLowerCase().includes((query || '').toLowerCase()),
   )
 
   return (
-    <AgentWorkspace title="Farmer Profiles" subtitle="Verified farmer records and recent agricultural activity." search={query} onSearch={setQuery}>
+    <AgentWorkspace title="Farmer Profiles" subtitle="Farmer records and recent agricultural activity." search={query} onSearch={setQuery}>
       {loading && profiles.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-gray-200 bg-white p-12 text-center shadow-sm">
           <div className="h-9 w-9 animate-spin rounded-full border-4 border-green-600 border-t-transparent" />
@@ -717,33 +846,118 @@ export function FarmerProfilesPage() {
           </p>
         </div>
       ) : (
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((farmer) => (
-            <article className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition hover:shadow-md" key={farmer.id || farmer.farmer}>
-              <div className="flex items-center gap-3">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-lg font-bold text-green-800">
-                  {(farmer.farmer || 'Farmer').charAt(0).toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <h2 className="truncate font-bold text-gray-900">{farmer.farmer || 'Farmer'}</h2>
-                    <span className="shrink-0 rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-semibold text-green-700">
-                      {farmer.status || 'Active'}
-                    </span>
-                  </div>
-                  <p className="truncate text-xs text-gray-500">{farmer.location || 'Location not provided'}</p>
-                </div>
-              </div>
-              <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                <div><dt className="text-gray-500">Primary crop</dt><dd className="mt-1 font-semibold text-gray-800">{farmer.crop || 'General Farming'}</dd></div>
-                <div><dt className="text-gray-500">Farm size</dt><dd className="mt-1 font-semibold text-gray-800">{farmer.farmSize || 'Not specified'}</dd></div>
-                <div><dt className="text-gray-500">Phone</dt><dd className="mt-1 font-semibold text-gray-800">{farmer.phone || 'Pending'}</dd></div>
-                <div><dt className="text-gray-500">Requests / Needs</dt><dd className="mt-1 font-semibold text-green-700">{farmer.requestsCount ?? 0}</dd></div>
-              </dl>
-              <a className="mt-4 block rounded-lg border border-green-200 px-3 py-2 text-center text-xs font-bold text-green-700 transition hover:bg-green-50" href="/agent/requests">View farmer requests</a>
-            </article>
-          ))}
+        <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+            <h2 className="font-semibold text-gray-900">Registered Farmers</h2>
+            <span className="text-xs text-gray-500">{filtered.length} farmers</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1050px] text-left">
+              <thead className="bg-gray-50 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-5 py-3">Farmer</th>
+                  <th className="px-5 py-3">Location</th>
+                  <th className="px-5 py-3">Active Crop</th>
+                  <th className="px-5 py-3">Phone</th>
+                  <th className="px-5 py-3">Joined</th>
+                  <th className="px-5 py-3">Requests / Needs</th>
+                  <th className="px-5 py-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((farmer) => (
+                  <tr className="border-t border-gray-100" key={farmer.id || farmer.farmer}>
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-green-100 font-semibold text-green-800">
+                          {(farmer.farmer || 'Farmer').charAt(0).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-gray-900">{farmer.farmer || 'Farmer'}</p>
+                          <p className="truncate text-xs text-gray-500">{farmer.email || farmer.role || 'Farmer profile'}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-5 py-3 text-sm text-gray-600">{farmer.location}</td>
+                    <td className="px-5 py-3 text-sm text-gray-600">
+                      <span className="block">{farmer.activeCrop}</span>
+                      {farmer.farmSize && farmer.farmSize.trim().toLowerCase() !== 'not specified' && (
+                        <span className="text-xs text-gray-500">Farm size: {farmer.farmSize}</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-sm text-gray-600">{farmer.phone}</td>
+                    <td className="px-5 py-3 text-sm text-gray-500">{formatProfileDate(farmer.createdAt)}</td>
+                    <td className="px-5 py-3 text-sm text-gray-600">{farmer.requestsCount ?? 0}</td>
+                    <td className="px-5 py-3">
+                      <button
+                        className="inline-flex whitespace-nowrap rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        onClick={() => setSelectedFarmer(farmer)}
+                        type="button"
+                      >
+                        View profile
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
+      )}
+      {selectedFarmer && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4"
+          onClick={() => setSelectedFarmer(null)}
+        >
+          <section
+            aria-labelledby="farmer-profile-title"
+            aria-modal="true"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold text-gray-900" id="farmer-profile-title">
+                  {selectedFarmer.farmer}
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">{selectedFarmer.role} profile</p>
+              </div>
+              <button
+                aria-label="Close farmer profile"
+                className="text-2xl leading-none text-gray-400 hover:text-gray-700"
+                onClick={() => setSelectedFarmer(null)}
+                type="button"
+              >
+                ×
+              </button>
+            </div>
+            <dl className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {[
+                ['Phone', selectedFarmer.phone],
+                ['Email', selectedFarmer.email],
+                ['Village', selectedFarmer.village],
+                ['Mandal', selectedFarmer.mandal],
+                ['District', selectedFarmer.district],
+                ['State', selectedFarmer.state],
+                ['Location', selectedFarmer.location],
+                ['Active Crop', selectedFarmer.activeCrop],
+                ['Farm Size', selectedFarmer.farmSize],
+                ['Soil Type', selectedFarmer.soil],
+                ['Crop Stage', selectedFarmer.stage],
+                ['Requests / Needs', selectedFarmer.requestsCount],
+                ['Joined', formatProfileDate(selectedFarmer.createdAt)],
+              ]
+                .filter(([, value]) => value !== '' && value !== null && value !== undefined)
+                .map(([label, value]) => (
+                  <div className="min-w-0 rounded-lg bg-gray-50 p-3" key={label}>
+                    <dt className="text-xs font-medium text-gray-500">{label}</dt>
+                    <dd className="mt-1 break-words text-sm font-medium text-gray-900">{value}</dd>
+                  </div>
+                ))}
+            </dl>
+          </section>
+        </div>
       )}
     </AgentWorkspace>
   )
@@ -1408,13 +1622,15 @@ export function VendorDataPage() {
         console.error('Could not read the extra details for a vendor listing.', error)
       }
 
-      const isSubmitted = [
+      const isPublished = [
         listing.status,
         listing.submissionStatus,
         details.status,
         details.submissionStatus,
-      ].some((status) => String(status || '').toLowerCase() === 'submitted')
-      if (!isSubmitted) return []
+      ].some((status) =>
+        ['active', 'published', 'submitted'].includes(String(status || '').toLowerCase()),
+      )
+      if (!isPublished) return []
 
       let categoryName = serviceConfig.category
       if (serviceType === 'SEEDS') {
@@ -1711,9 +1927,13 @@ export function VendorDataPage() {
           sourceFencingListing,
           sourceStorageListing,
           sourceAgroInputListing,
-          serviceLabel: serviceType === 'MACHINERY' ? 'Agricultural Machinery' : '',
-          machineCategory,
-          machineDisplayName,
+          serviceLabel:
+            serviceType === 'MACHINERY'
+              ? 'Agricultural Machinery'
+              : serviceConfig.category,
+          machineCategory:
+            machineCategory || listing.category || details.category || '',
+          machineDisplayName: machineDisplayName || productName,
         },
         categoryName,
         productName,
@@ -1847,49 +2067,108 @@ export function VendorDataPage() {
       console.error('Could not load published machinery listings.', error)
     }
 
-    const grouped = new Map()
-    inventory.forEach((listing) => {
-      const name = listing.company || 'Machinery Vendor'
-      const sourceLabel =
-        listing.listingSource === 'Farmer' || listing.photo
-          ? 'Farmer'
-          : 'Vendor'
-      const key = `${sourceLabel.toLowerCase()}-${name.toLowerCase()}`
-      const phone = getAgentVendorProfiles().find((profile) =>
-        (profile.businessName || profile.name || '').trim().toLowerCase() === name.toLowerCase(),
-      )?.phone
-      const existing = grouped.get(key) || {
-        id: `posted-${key}`,
-        name,
-        sourceLabel,
-        location: listing.location || 'Location not provided',
-        phone: phone || '',
-        categories: ['Machine'],
-        machines: [],
-        offerings: [],
-        rating: 'New',
-        price: 'Posted listing',
-        availability: 'Available',
-        verified: false,
-      }
+    const postedMachineryListings = inventory
+      .filter((listing) => String(listing.category || '').trim().toLowerCase() === 'machinery rental')
+      .map((listing) => {
+        const explicitSource = String(listing.listingSource || '').trim().toLowerCase()
+        const sourceLabel =
+          explicitSource === 'farmer' || (!explicitSource && Boolean(listing.photo))
+            ? 'Farmer'
+            : 'Vendor'
+        const itemType =
+          listing.itemType || (listing.type && listing.type !== 'inventory' ? listing.type : '')
+        const machineName =
+          listing.name || listing.machineName || listing.itemName || listing.title || 'Machinery'
+        const priceUnit = String(
+          listing.priceUnit || listing.priceBasis || 'per day',
+        ).replace(/^per\s+/i, '')
+        const sourceListing = {
+          ...listing,
+          machineName,
+          category: itemType || 'Machinery',
+          itemType,
+          inventoryCategory: listing.category,
+          company:
+            listing.company ||
+            listing.farmerName ||
+            listing.vendorName ||
+            (sourceLabel === 'Farmer' ? 'Farmer' : 'Vendor'),
+          price: listing.price ?? 0,
+          priceUnit,
+          imageUrl: listing.imageUrl || listing.image || '',
+          listingSource: sourceLabel,
+        }
 
-      const machineName = listing.name || listing.type || 'Machinery'
-      if (!existing.machines.includes(machineName)) existing.machines.push(machineName)
-      existing.offerings.push(listing)
-      existing.location = listing.location || existing.location
-      if (listing.price) existing.price = `₹${listing.price}/day`
-      if (getListingPostedTime(listing) > getListingPostedTime(existing)) {
-        existing.createdAt =
-          listing.createdAt ||
-          listing.created_at ||
-          listing.submittedAt ||
-          listing.postedAt ||
-          getListingPostedTime(listing)
-      }
-      grouped.set(key, existing)
-    })
+        return {
+          id: `posted-machine-${sourceLabel.toLowerCase()}-${listing.id || machineName}`,
+          serviceId: '',
+          name: sourceListing.company,
+          sourceLabel,
+          location: sourceListing.location || 'Location not provided',
+          phone: listing.farmerPhone || listing.vendorPhone || '',
+          categories: ['Machine'],
+          machines: [machineName],
+          offerings: [machineName],
+          rating: 'New',
+          price: `₹${Number(sourceListing.price).toLocaleString('en-IN')} / ${priceUnit.toLowerCase()}`,
+          availability: 'Available',
+          verified: false,
+          createdAt:
+            listing.createdAt ||
+            listing.created_at ||
+            listing.submittedAt ||
+            listing.postedAt ||
+            '',
+          sourceListing,
+        }
+      })
+
+    const grouped = new Map()
+    inventory
+      .filter((listing) => String(listing.category || '').trim().toLowerCase() !== 'machinery rental')
+      .forEach((listing) => {
+        const name = listing.company || 'Machinery Vendor'
+        const sourceLabel =
+          listing.listingSource === 'Farmer' || listing.photo
+            ? 'Farmer'
+            : 'Vendor'
+        const key = `${sourceLabel.toLowerCase()}-${name.toLowerCase()}`
+        const phone = getAgentVendorProfiles().find((profile) =>
+          (profile.businessName || profile.name || '').trim().toLowerCase() === name.toLowerCase(),
+        )?.phone
+        const existing = grouped.get(key) || {
+          id: `posted-${key}`,
+          name,
+          sourceLabel,
+          location: listing.location || 'Location not provided',
+          phone: phone || '',
+          categories: ['Machine'],
+          machines: [],
+          offerings: [],
+          rating: 'New',
+          price: 'Posted listing',
+          availability: 'Available',
+          verified: false,
+        }
+
+        const machineName = listing.name || listing.type || 'Machinery'
+        if (!existing.machines.includes(machineName)) existing.machines.push(machineName)
+        existing.offerings.push(listing)
+        existing.location = listing.location || existing.location
+        if (listing.price) existing.price = `₹${listing.price}/day`
+        if (getListingPostedTime(listing) > getListingPostedTime(existing)) {
+          existing.createdAt =
+            listing.createdAt ||
+            listing.created_at ||
+            listing.submittedAt ||
+            listing.postedAt ||
+            getListingPostedTime(listing)
+        }
+        grouped.set(key, existing)
+      })
 
     const allVendors = [
+      ...postedMachineryListings,
       ...Array.from(grouped.values()),
       ...serviceListings,
       ...submittedVendorListings,
@@ -1926,7 +2205,7 @@ export function VendorDataPage() {
   )
 
   return (
-    <AgentWorkspace title="Vendor Data" subtitle="Find vendors and view their published listings." search={query} onSearch={setQuery}>
+    <AgentWorkspace title="Marketplace Listings" subtitle="Browse listings shared by farmers and vendors." search={query} onSearch={setQuery}>
       <div className="mb-4 flex items-center justify-end">
         <label className="w-full max-w-[220px]">
           <span className="sr-only">Filter vendors by category</span>
@@ -1962,12 +2241,17 @@ export function VendorDataPage() {
           {filtered.map((vendor) => (
             <div className="h-full space-y-2" key={vendor.id || vendor.name}>
               {vendor.sourceListing ? (
-                <MachineryCard
+                <VendorDataMachineryCard
                   footer={(
                     <div className="mt-3 flex items-center justify-between gap-2">
                       <button
                         className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
-                        onClick={() => setViewingListing(vendor.sourceListing)}
+                        onClick={() =>
+                          setViewingListing({
+                            ...vendor.sourceListing,
+                            sourceLabel: vendor.sourceLabel || 'Vendor',
+                          })
+                        }
                         type="button"
                       >
                         View
@@ -1976,14 +2260,14 @@ export function VendorDataPage() {
                     </div>
                   )}
                   listing={vendor.sourceListing}
-                  showStatus={false}
-                  showVendorInfo={false}
+                  sourceLabel={vendor.sourceLabel || 'Vendor'}
                 />
               ) : vendor.sourceIrrigationListing ? (
                 <IrrigationServiceListingCard
                   item={vendor.sourceIrrigationListing}
+                  sourceLabel={vendor.sourceLabel || 'Vendor'}
                   footer={(
-                    <div className="p-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 p-3">
                       <button
                         className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-white"
                         onClick={() => setViewingIrrigationListing(vendor.sourceIrrigationListing)}
@@ -1998,6 +2282,7 @@ export function VendorDataPage() {
               ) : vendor.sourceLabourListing ? (
                 <AgentLabourListingCard
                   item={vendor.sourceLabourListing}
+                  sourceLabel={vendor.sourceLabel || 'Vendor'}
                   footer={(
                     <div className="flex items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 p-3">
                       <button
@@ -2014,6 +2299,7 @@ export function VendorDataPage() {
               ) : vendor.sourceFencingListing ? (
                 <AgentFencingListingCard
                   item={vendor.sourceFencingListing}
+                  sourceLabel={vendor.sourceLabel || 'Vendor'}
                   footer={(
                     <div className="flex items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 p-3">
                       <button
@@ -2030,6 +2316,7 @@ export function VendorDataPage() {
               ) : vendor.sourceStorageListing ? (
                 <AgentStorageListingCard
                   item={vendor.sourceStorageListing}
+                  sourceLabel={vendor.sourceLabel || 'Vendor'}
                   footer={(
                     <div className="flex items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 p-3">
                       <button
@@ -2046,6 +2333,7 @@ export function VendorDataPage() {
               ) : vendor.sourceAgroInputListing ? (
                 <AgentAgroInputListingCard
                   item={vendor.sourceAgroInputListing}
+                  sourceLabel={vendor.sourceLabel || 'Vendor'}
                   footer={(
                     <div className="flex items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 p-3">
                       <button
@@ -2073,6 +2361,9 @@ export function VendorDataPage() {
                 </span>
               </div>
               <p className="mt-1 flex items-center gap-1 text-xs text-[#718074]"><span aria-hidden="true">⌖</span>{vendor.location || 'Location not provided'}</p>
+              <div className="mt-2">
+                <PostedByBadge sourceLabel={vendor.sourceLabel} />
+              </div>
               {vendor.serviceLabel ? (
                 <div className="mt-3">
                   <p className="text-xs font-semibold text-green-700">{vendor.serviceLabel}</p>
@@ -2155,12 +2446,16 @@ export function VendorDataPage() {
 
 function MachineryListingDetailsDialog({ listing, onClose }) {
   const fields = [
+    ['Posted by', listing.sourceLabel || listing.listingSource || 'Vendor'],
     ['Machine category', listing.category],
     ['Machine name', listing.machineName],
-    ['Vendor name', listing.company],
-    ['Contact number', listing.vendorPhone || listing.contactNumber || listing.phone],
+    ['Provider / company', listing.company],
+    ['Contact number', listing.vendorPhone || listing.farmerPhone || listing.contactNumber || listing.phone],
     ['Variant', listing.machineVariant],
+    ['Machine type', listing.itemType],
     ['Price', `₹${Number(listing.price || 0).toLocaleString('en-IN')} / ${String(listing.priceUnit || 'Day').toLowerCase()}`],
+    ['Available machines', listing.quantity],
+    ['Rental duration', listing.duration && `${listing.duration} ${Number(listing.duration) === 1 ? 'day' : 'days'}`],
     ['Condition', listing.condition],
     ['Years used', listing.yearsUsed],
     ['Location', listing.location],
@@ -2183,7 +2478,9 @@ function MachineryListingDetailsDialog({ listing, onClose }) {
             <h2 className="text-xl font-bold text-gray-900" id="machinery-listing-details-title">
               {listing.machineName || 'Machinery listing'}
             </h2>
-            <p className="mt-1 text-sm text-gray-500">Posted vendor listing details</p>
+            <p className="mt-1 text-sm text-gray-500">
+              Posted by {listing.sourceLabel || listing.listingSource || 'Vendor'}
+            </p>
           </div>
           <button
             aria-label="Close listing details"
@@ -2814,7 +3111,7 @@ export function BookingsPage() {
                 <td className="px-5 py-10 text-center text-sm text-gray-500" colSpan={5}>
                   {query
                     ? 'No matching active bookings found.'
-                    : 'No active bookings found right now. Check Completed Requests for finished services.'}
+                    : 'No active bookings found right now. Check Request History for finished or cancelled services.'}
                 </td>
               </tr>
             ) : (
@@ -2853,32 +3150,121 @@ export function BookingsPage() {
 
 export function CompletedRequestsPage() {
   const [query, setQuery] = useState('')
+  const [selectedStatus, setSelectedStatus] = useState('Completed')
   const { records, loading, error } = useAgentTrackingRecords()
 
-  const completedRequests = records.filter(
-    (item) => String(item.status || '').trim().toLowerCase() === 'completed',
-  )
-  const filtered = completedRequests.filter((item) =>
+  const searchFiltered = records.filter((item) =>
     `${item.id} ${item.category} ${item.farmer} ${item.location} ${item.service}`.toLowerCase().includes(query.toLowerCase()),
   )
+  const requestGroups = [
+    {
+      status: 'Completed',
+      title: 'Completed Requests',
+      emptyMessage: 'No completed requests yet.',
+      badgeClass: 'bg-green-100 text-green-700',
+    },
+    {
+      status: 'Cancelled',
+      title: 'Cancelled Requests',
+      emptyMessage: 'No cancelled requests yet.',
+      badgeClass: 'bg-red-100 text-red-700',
+    },
+  ]
+  function getRequestsForStatus(status) {
+    return searchFiltered.filter((item) => {
+      const requestStatus = String(item.status || '').trim().toLowerCase()
+      return status === 'Cancelled'
+        ? requestStatus === 'cancelled' || requestStatus === 'canceled'
+        : requestStatus === status.toLowerCase()
+    })
+  }
+
+  const selectedGroup = requestGroups.find((group) => group.status === selectedStatus)
+  const selectedRequests = getRequestsForStatus(selectedStatus)
 
   return (
-    <AgentWorkspace title="Completed Requests" subtitle="Archived services completed through the Raithanna agent workflow." search={query} onSearch={setQuery}>
+    <AgentWorkspace title="Request History" subtitle="Review completed and cancelled farmer requests." search={query} onSearch={setQuery}>
       {error && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
           {error}
         </div>
       )}
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
-        {loading && filtered.length === 0 ? (
-          <div className="p-10 text-center text-sm text-gray-500">Loading completed requests...</div>
-        ) : filtered.length ? (
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="px-5 py-3">Request</th><th className="px-5 py-3">Farmer</th><th className="px-5 py-3">Requirements</th><th className="px-5 py-3">Location</th><th className="px-5 py-3">Status</th></tr></thead>
-            <tbody>{filtered.map((item) => <tr className="border-t border-gray-100" key={`${item.category}-${item.id}`}><td className="px-5 py-4 font-bold">{item.id}<p className="mt-0.5 text-xs font-medium text-gray-500">{item.category}</p></td><td className="px-5 py-4">{item.farmer}</td><td className="px-5 py-4">{item.service}</td><td className="px-5 py-4">{item.location || 'Location not provided'}</td><td className="px-5 py-4"><span className="rounded-full bg-green-100 px-2 py-1 text-xs font-bold text-green-700">Completed</span></td></tr>)}</tbody>
-          </table>
-        ) : <div className="p-10 text-center text-sm text-gray-500">No completed requests yet.</div>}
+      <div aria-label="Request history status" className="mb-4 flex flex-wrap gap-2" role="group">
+        {requestGroups.map((group) => {
+          const isSelected = selectedStatus === group.status
+          const count = getRequestsForStatus(group.status).length
+
+          return (
+            <button
+              aria-pressed={isSelected}
+              className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold transition ${
+                isSelected
+                  ? group.status === 'Completed'
+                    ? 'border-green-600 bg-green-600 text-white'
+                    : 'border-red-600 bg-red-600 text-white'
+                  : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+              }`}
+              key={group.status}
+              onClick={() => setSelectedStatus(group.status)}
+              type="button"
+            >
+              {group.title}
+              <span className={`rounded-full px-2 py-0.5 text-xs ${isSelected ? 'bg-white/20' : 'bg-gray-100 text-gray-600'}`}>
+                {count}
+              </span>
+            </button>
+          )
+        })}
       </div>
+      {loading && records.length === 0 ? (
+        <div className="rounded-xl border border-gray-200 bg-white p-10 text-center text-sm text-gray-500">
+          Loading request history...
+        </div>
+      ) : (
+        <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+            <h2 className="font-semibold text-gray-900">{selectedGroup.title}</h2>
+            <span className="text-xs text-gray-500">{selectedRequests.length} requests</span>
+          </div>
+          {selectedRequests.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                  <tr>
+                    <th className="px-5 py-3">Request</th>
+                    <th className="px-5 py-3">Farmer</th>
+                    <th className="px-5 py-3">Requirements</th>
+                    <th className="px-5 py-3">Location</th>
+                    <th className="px-5 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedRequests.map((item) => (
+                    <tr className="border-t border-gray-100" key={`${item.category}-${item.id}`}>
+                      <td className="px-5 py-4 font-bold">
+                        {item.id}
+                        <p className="mt-0.5 text-xs font-medium text-gray-500">{item.category}</p>
+                      </td>
+                      <td className="px-5 py-4">{item.farmer}</td>
+                      <td className="px-5 py-4">{item.service}</td>
+                      <td className="px-5 py-4">{item.location || 'Location not provided'}</td>
+                      <td className="px-5 py-4">
+                        <span className={`rounded-full px-2 py-1 text-xs font-bold ${selectedGroup.badgeClass}`}>
+                          {selectedGroup.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-8 text-center text-sm text-gray-500">
+              {query ? 'No requests match your search.' : selectedGroup.emptyMessage}
+            </div>
+          )}
+        </section>
+      )}
     </AgentWorkspace>
   )
 }

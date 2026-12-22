@@ -54,6 +54,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/admin/auth/login", "/api/admin/auth/logout").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/help-complaints").permitAll()
+                .requestMatchers("/api/help-complaints", "/api/help-complaints/**").hasRole("ADMIN")
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/bridge/snapshot", "/api/bridge/script.js").permitAll()
                 .requestMatchers("/api/bridge/sync").authenticated()
@@ -99,6 +101,8 @@ public class SecurityConfig {
 
                 // Crop Disease & Agricultural Expert APIs
                 .requestMatchers(HttpMethod.POST, "/api/crop-diseases/requests")
+                    .hasAnyRole("FARMER", "TENANT_FARMER", "LANDOWNER", "ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/crop-diseases/requests/**")
                     .hasAnyRole("FARMER", "TENANT_FARMER", "LANDOWNER", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/crop-diseases/requests/farmer/**", "/api/crop-diseases/reports/farmer/**", "/api/crop-diseases/reports/request/**")
                     .hasAnyRole("FARMER", "TENANT_FARMER", "LANDOWNER", "AGRICULTURAL_EXPERT", "ADMIN")

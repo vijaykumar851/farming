@@ -1,6 +1,7 @@
 package com.raithanna.controller;
 
 import com.raithanna.dto.ApiResponse;
+import com.raithanna.service.CloudinaryService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
@@ -12,21 +13,25 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/upload")
 public class FileUploadController {
 
-    private final Path uploadDir = Paths.get("uploads").toAbsolutePath().normalize();
+    private static final Set<String> IMAGE_EXTENSIONS = Set.of(
+            ".avif", ".bmp", ".gif", ".heic", ".heif", ".jpeg", ".jpg",
+            ".png", ".svg", ".tif", ".tiff", ".webp"
+    );
 
-    public FileUploadController() {
-        try {
-            Files.createDirectories(uploadDir);
-        } catch (IOException e) {
-            System.err.println("Could not create upload directory: " + e.getMessage());
-        }
+    private final Path uploadDir = Paths.get("uploads").toAbsolutePath().normalize();
+    private final CloudinaryService cloudinaryService;
+
+    public FileUploadController(CloudinaryService cloudinaryService) {
+        this.cloudinaryService = cloudinaryService;
     }
 
     @PostMapping
@@ -37,6 +42,16 @@ public class FileUploadController {
 
         try {
             String originalFilename = StringUtils.cleanPath(file.getOriginalFilename() != null ? file.getOriginalFilename() : "file");
+            String contentType = file.getContentType();
+            if ((contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("image/")) ||
+                    IMAGE_EXTENSIONS.stream().anyMatch(extension ->
+                            originalFilename.toLowerCase(Locale.ROOT).endsWith(extension))) {
+                String imageUrl = cloudinaryService.uploadImage(file);
+                String filename = originalFilename.substring(originalFilename.lastIndexOf(File.separator) + 1);
+                return ResponseEntity.ok(ApiResponse.success("Image uploaded successfully",
+                        Map.of("url", imageUrl, "filename", filename, "originalName", filename)));
+            }
+
             String extension = "";
             int extIndex = originalFilename.lastIndexOf(".");
             if (extIndex > 0) {
@@ -44,6 +59,7 @@ public class FileUploadController {
             }
 
             String storedFilename = UUID.randomUUID().toString() + extension;
+            Files.createDirectories(uploadDir);
             Path targetLocation = uploadDir.resolve(storedFilename);
             Files.copy(file.getInputStream(), targetLocation, StandardCopyOption.REPLACE_EXISTING);
 

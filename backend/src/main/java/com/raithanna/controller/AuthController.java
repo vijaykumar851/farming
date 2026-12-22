@@ -61,8 +61,8 @@ public class AuthController {
     public ResponseEntity<ApiResponse<AuthResponse>> register(@Valid @RequestBody RegisterRequest request) {
         AuthResponse response = authService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .header(HttpHeaders.SET_COOKIE, buildAuthCookie(response.getToken()).toString())
-                .body(ApiResponse.success("Registration successful", response));
+                .header(HttpHeaders.SET_COOKIE, clearAuthCookie().toString())
+                .body(ApiResponse.success("Registration successful. Please log in.", response));
     }
 
     @GetMapping("/me")

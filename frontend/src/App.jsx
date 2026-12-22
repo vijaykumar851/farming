@@ -54,6 +54,53 @@ import {
   initAuthSession,
 } from './services/authSession.js'
 
+function handleInternalNavigation(event) {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return
+  }
+
+  const anchor = event.target instanceof Element
+    ? event.target.closest('a[href]')
+    : null
+
+  if (
+    !anchor ||
+    !anchor.closest('header, aside') ||
+    anchor.hasAttribute('download') ||
+    (anchor.target && anchor.target !== '_self')
+  ) {
+    return
+  }
+
+  const destination = new URL(anchor.href, window.location.href)
+  if (destination.origin !== window.location.origin) return
+
+  if (
+    destination.pathname === window.location.pathname &&
+    destination.search === window.location.search &&
+    destination.hash &&
+    destination.hash !== window.location.hash
+  ) {
+    return
+  }
+
+  event.preventDefault()
+
+  const nextUrl = `${destination.pathname}${destination.search}${destination.hash}`
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`
+  if (nextUrl === currentUrl) return
+
+  window.history.pushState({}, '', nextUrl)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
 function App() {
   const [user, setUser] = useState(() => getCurrentUser())
   const [authReady, setAuthReady] = useState(false)
@@ -116,6 +163,15 @@ function App() {
     const params = new URLSearchParams({ role: 'Agent', returnTo })
     window.location.replace(`/login?${params.toString()}`)
   }, [authReady, isAgentRoute, isAgentUser, user])
+
+  useEffect(() => {
+    if (!authReady || activePage !== '/' || !user) return
+
+    const homePath = getUserHomePath(user)
+    if (homePath !== '/') {
+      window.location.replace(homePath)
+    }
+  }, [activePage, authReady, user])
 
   const farmDetailMatch = activePage.match(/^\/farm\/([^/]+)$/)
   const farmDetailId = farmDetailMatch ? farmDetailMatch[1] : ''
@@ -217,6 +273,20 @@ function App() {
     isAdminPage ||
     isBuyerPage ||
     isAgriculturalExpertPage
+  const isPublicPage =
+    activePage === '/' ||
+    isAboutPage ||
+    isSchemesPage ||
+    isLoginPage ||
+    isRegisterPage
+  const requiresAuthentication = isKnownPage && !isPublicPage && !isAdminPage
+
+  useEffect(() => {
+    if (!requiresAuthentication || isAgentRoute || !authReady || user) return
+
+    window.history.replaceState({}, '', '/login')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, [authReady, isAgentRoute, requiresAuthentication, user])
 
   const pageContent = isLoginPage ? (
     <Login />
@@ -241,7 +311,7 @@ function App() {
   ) : isCropDiseasePage ? (
     <CropDisease />
   ) : isYourOrdersPage ? (
-    <YourOrders user={user} />
+    <YourOrders authReady={authReady} user={user} />
   ) : isCropHelpProgressPage ? (
     <CropHelpProgress authReady={authReady} user={user} />
   ) : isSellCropPage ? (
@@ -320,7 +390,7 @@ function App() {
     <LandingPage />
   )
 
-  if (isAgentRoute && !authReady) {
+  if (requiresAuthentication && !authReady) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f6f8f6] text-sm text-[#526057]">
         Checking your sign-in...
@@ -328,7 +398,7 @@ function App() {
     )
   }
 
-  if (isAgentRoute && !isAgentUser) {
+  if (requiresAuthentication && !user) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f6f8f6] text-sm text-[#526057]">
         Redirecting...
@@ -337,8 +407,17 @@ function App() {
   }
 
   return (
-    <div className={`min-h-screen min-w-[320px] bg-white font-sans text-[#26352a] antialiased ${isAdminPage ? '' : 'pt-[76px] max-[760px]:pt-[110px]'}`}>
-      {!isAdminPage && <Navbar activePage={isKnownPage ? activePage : '/'} />}
+    <div
+      className={`min-h-screen min-w-[320px] bg-white font-sans text-[#26352a] antialiased ${isAdminPage ? '' : 'pt-[76px] max-[760px]:pt-[110px]'}`}
+      onClick={handleInternalNavigation}
+    >
+      {!isAdminPage && (
+        <Navbar
+          activePage={isKnownPage ? activePage : '/'}
+          authReady={authReady}
+          user={user}
+        />
+      )}
       {isFarmerArea ? (
         <div className="flex min-h-[calc(100vh-76px)] flex-col md:flex-row max-[760px]:min-h-[calc(100vh-110px)]">
           <FarmerSidebar activePage={activePage} />

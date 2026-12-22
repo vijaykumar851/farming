@@ -8,7 +8,7 @@ import {
   updateBusinessListing,
   BUSINESS_LISTING_UPDATED_EVENT,
 } from '../../../services/businessListings.js'
-import { buyerOrderApi, notificationMessageApi, resolveUploadedFileUrl } from '../../../services/api.js'
+import { buyerOrderApi, notificationMessageApi, resolveUploadedFileUrl, uploadImage } from '../../../services/api.js'
 import { farmingTypeHierarchy } from './farmingTypes.js'
 import { getCurrentUser, AUTH_CHANGE_EVENT, initAuthSession } from '../../../services/authSession.js'
 
@@ -54,12 +54,7 @@ function readPhoto(file) {
     return Promise.reject(new Error('Please choose a crop photo smaller than 700 KB.'))
   }
 
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
-    reader.onerror = () => reject(new Error('The selected crop photo could not be read.'))
-    reader.readAsDataURL(file)
-  })
+  return uploadImage(file)
 }
 
 function formatPrice(value) {
@@ -117,6 +112,8 @@ export default function SellCrop() {
   const [orderActionError, setOrderActionError] = useState('')
   const [updatingOrderId, setUpdatingOrderId] = useState('')
   const [selectedListingForRequests, setSelectedListingForRequests] = useState(null)
+  const [cropListingToDelete, setCropListingToDelete] = useState(null)
+  const [isDeletingCrop, setIsDeletingCrop] = useState(false)
 
   useEffect(() => {
     function loadCrops() {
@@ -173,6 +170,7 @@ export default function SellCrop() {
   }, [])
 
   const [editingListing, setEditingListing] = useState(null)
+  const [isFormOpen, setIsFormOpen] = useState(false)
   const userPhoneDigits = normalizePhoneDigits(currentUser?.mobile || currentUser?.phone)
   const userId = currentUser?.id ? String(currentUser.id) : ''
   const farmerCropListings = useMemo(() => {
@@ -201,6 +199,15 @@ export default function SellCrop() {
     })
     setShouldScrollToListing(false)
   }, [shouldScrollToListing])
+
+  function scrollToCropForm() {
+    requestAnimationFrame(() => {
+      document.getElementById('sell-crop-form')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+    })
+  }
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -256,6 +263,7 @@ export default function SellCrop() {
         await addBusinessListing('crops', listingData)
         setSuccessNotice(`Your crop listing for "${cropName}" has been successfully saved and posted to the marketplace!`)
       }
+      setIsFormOpen(false)
       setShouldScrollToListing(true)
       setSelectedFarmingType('Crop Farming')
       setOrganicStatus('')
@@ -271,16 +279,28 @@ export default function SellCrop() {
 
   function handleCreateNew() {
     setEditingListing(null)
+    setIsFormOpen(true)
     setSelectedFarmingType('Crop Farming')
     setOrganicStatus('')
     setMessage('')
     setSuccessNotice('')
     document.getElementById('sell-crop-form')?.reset()
-    document.getElementById('sell-crop-form')?.scrollIntoView({ behavior: 'smooth' })
+    scrollToCropForm()
+  }
+
+  function handleCloseForm() {
+    setIsFormOpen(false)
+    setEditingListing(null)
+    setSelectedFarmingType('Crop Farming')
+    setOrganicStatus('')
+    setMessage('')
+    setSuccessNotice('')
+    document.getElementById('sell-crop-form')?.reset()
   }
 
   function handleEditCrop(cropItem) {
     setEditingListing(cropItem)
+    setIsFormOpen(true)
     setSelectedFarmingType(
       cropItem.farmingType === 'Natural & Organic Farming'
         ? 'Crop Farming'
@@ -289,21 +309,32 @@ export default function SellCrop() {
     setOrganicStatus(getOrganicStatus(cropItem))
     setMessage('')
     setSuccessNotice('')
-    document.getElementById('sell-crop-form')?.scrollIntoView({ behavior: 'smooth' })
+    scrollToCropForm()
   }
 
-  async function handleDeleteCrop(cropItem) {
-    if (!window.confirm(`Are you sure you want to delete your "${cropItem.crop}" listing? This cannot be undone.`)) return
+  function handleDeleteCrop(cropItem) {
+    setCropListingToDelete(cropItem)
+  }
+
+  async function confirmDeleteCrop() {
+    if (!cropListingToDelete || isDeletingCrop) return
+    const cropItem = cropListingToDelete
+    setIsDeletingCrop(true)
     try {
       await deleteBusinessListing('crops', cropItem.id)
       setSuccessNotice(`Crop listing "${cropItem.crop}" was deleted successfully.`)
       setAllListings(getBusinessListings('crops'))
+      setCropListingToDelete(null)
       if (editingListing?.id === cropItem.id) {
         setEditingListing(null)
+        setIsFormOpen(false)
       }
     } catch (err) {
       console.error('Failed to delete crop listing', err)
       setMessage('Failed to delete crop listing. Please try again.')
+      setCropListingToDelete(null)
+    } finally {
+      setIsDeletingCrop(false)
     }
   }
 
@@ -369,10 +400,11 @@ export default function SellCrop() {
             onClick={handleCreateNew}
             type="button"
           >
-            + Create new
+            + Add crop to sell
           </button>
         </div>
 
+        {isFormOpen && (
         <form
           key={editingListing ? editingListing.id : 'create-crop-form'}
           className="mt-6 rounded-2xl bg-white p-6 shadow-[0_8px_28px_rgba(27,45,65,0.06)] max-[600px]:p-4"
@@ -386,19 +418,13 @@ export default function SellCrop() {
               </h2>
               <p className="mt-1 text-xs text-[#64748b]">Fields marked with * are required</p>
             </div>
-            {editingListing && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingListing(null)
-                  setSelectedFarmingType('Crop Farming')
-                  setOrganicStatus('')
-                }}
-                className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50"
-              >
-                ✕ Cancel editing
-              </button>
-            )}
+            <button
+              className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50"
+              onClick={handleCloseForm}
+              type="button"
+            >
+              {editingListing ? '✕ Cancel editing' : '✕ Cancel'}
+            </button>
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -598,17 +624,9 @@ export default function SellCrop() {
                 ? (editingListing ? 'Updating…' : 'Submitting…')
                 : (editingListing ? 'Update listing' : 'Submit request')}
             </button>
-            {editingListing && (
-              <button
-                className="rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
-                onClick={() => setEditingListing(null)}
-                type="button"
-              >
-                Cancel edit
-              </button>
-            )}
           </div>
         </form>
+        )}
 
         {successNotice && (
           <div className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-800" role="status">
@@ -630,9 +648,6 @@ export default function SellCrop() {
                 Produce listings submitted by your farm account
               </p>
             </div>
-            <a className="text-sm font-semibold text-[#16894f] hover:underline" href="/results?mode=marketing">
-              View all crops for sale →
-            </a>
           </div>
 
           {farmerCropListings.length === 0 ? (
@@ -640,7 +655,7 @@ export default function SellCrop() {
               <Sprout className="mx-auto h-12 w-12 text-[#16894f] opacity-40" />
               <h3 className="mt-3 text-base font-bold text-[#132239]">No Crop Listings Yet</h3>
               <p className="mt-1 text-sm text-[#64748b]">
-                You haven't listed any crops for sale yet. Fill out the form above to add your first crop produce listing to the marketplace.
+                You haven't listed any crops for sale yet. Select “Add crop to sell” to add your first crop produce listing to the marketplace.
               </p>
             </div>
           ) : (
@@ -857,6 +872,51 @@ export default function SellCrop() {
                 {orderActionError}
               </p>
             )}
+          </section>
+        </div>
+      )}
+      {cropListingToDelete && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isDeletingCrop) {
+              setCropListingToDelete(null)
+            }
+          }}
+        >
+          <section
+            aria-describedby="delete-crop-listing-description"
+            aria-labelledby="delete-crop-listing-title"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            role="alertdialog"
+          >
+            <h2 className="text-xl font-bold text-[#183b27]" id="delete-crop-listing-title">
+              Delete this crop listing?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-[#526258]" id="delete-crop-listing-description">
+              Delete your “{cropListingToDelete.crop}” listing? This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                autoFocus
+                className="min-h-10 rounded-xl border border-[#d5ded7] px-4 text-sm font-semibold text-[#334238] transition hover:bg-[#f5f8f5] disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isDeletingCrop}
+                onClick={() => setCropListingToDelete(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-red-700 px-4 text-sm font-bold text-white transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isDeletingCrop}
+                onClick={confirmDeleteCrop}
+                type="button"
+              >
+                <Trash2 className="h-4 w-4" />
+                {isDeletingCrop ? 'Deleting…' : 'Delete listing'}
+              </button>
+            </div>
           </section>
         </div>
       )}

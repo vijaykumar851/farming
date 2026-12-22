@@ -58,6 +58,20 @@ export async function addCropDiseaseRequest(request) {
   return savedRequest;
 }
 
+export async function deleteCropDiseaseRequest(requestId) {
+  await cropDiseaseApi.deleteRequest(requestId);
+
+  memoryStore.setItem(
+    CROP_DISEASE_REQUESTS_STORAGE_KEY,
+    JSON.stringify(getCropDiseaseRequests().filter((request) => request.id !== requestId)),
+  );
+  memoryStore.setItem(
+    CROP_DISEASE_REPORTS_STORAGE_KEY,
+    JSON.stringify(getCropDiseaseReports().filter((report) => report.requestId !== requestId)),
+  );
+  window.dispatchEvent(new Event(CROP_DISEASE_UPDATED_EVENT));
+}
+
 export async function sendCropDiseaseReport(report) {
   const payload = {
     ...report,

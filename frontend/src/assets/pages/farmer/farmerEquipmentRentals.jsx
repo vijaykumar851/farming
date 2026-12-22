@@ -8,14 +8,16 @@ import {
   PackageCheck,
   Ruler,
   Sprout,
+  Trash2,
   Warehouse,
 } from 'lucide-react'
 import machineryImage from '../../images/Agricultural Machinery.png'
-import { resolveUploadedFileUrl } from '../../../services/api.js'
+import { resolveUploadedFileUrl, uploadImage } from '../../../services/api.js'
 import { AUTH_CHANGE_EVENT, getCurrentUser, initAuthSession } from '../../../services/authSession.js'
 import {
   BUSINESS_LISTING_UPDATED_EVENT,
   addBusinessListing,
+  deleteBusinessListing,
   getBusinessListings,
   syncBusinessListingsFromBackend,
 } from '../../../services/businessListings.js'
@@ -139,6 +141,22 @@ function getListingOwnerName() {
   }
 }
 
+function normalizePhoneDigits(phone) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  return digits.length > 10 ? digits.slice(-10) : digits
+}
+
+function filterListingsByOwner(listings, user) {
+  const userId = user?.id ? String(user.id).trim() : ''
+  const userPhone = normalizePhoneDigits(user?.mobile || user?.phone)
+  if (!userId && !userPhone) return []
+
+  return listings.filter((listing) =>
+    (userId && String(listing.farmerId || '').trim() === userId) ||
+    (userPhone && normalizePhoneDigits(listing.farmerPhone) === userPhone)
+  )
+}
+
 function formatRupees(value) {
   const amount = Number(value)
   return Number.isFinite(amount) ? `₹${amount.toLocaleString('en-IN')}` : 'Price on request'
@@ -155,7 +173,7 @@ function formatListingDate(value) {
       })
 }
 
-function InventoryListingCard({ listing, expanded, onToggle, cardRef }) {
+function InventoryListingCard({ listing, expanded, onToggle, onDelete, isDeleting, cardRef }) {
       const isRental = listing.category === 'Machinery rental'
       const isSapling = listing.category === 'Saplings'
       const detailsId = `equipment-listing-details-${listing.id}`
@@ -278,7 +296,16 @@ function InventoryListingCard({ listing, expanded, onToggle, cardRef }) {
               </dl>
             )}
 
-            <div className="mt-3 flex justify-end border-t border-[#e7eee8] pt-3">
+            <div className="mt-3 flex justify-between border-t border-[#e7eee8] pt-3">
+              <button
+                className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-red-200 px-4 text-sm font-bold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isDeleting}
+                onClick={onDelete}
+                type="button"
+              >
+                <Trash2 aria-hidden="true" className="h-4 w-4" />
+                {isDeleting ? 'Deleting…' : 'Delete'}
+              </button>
               <button
                 aria-controls={expanded ? detailsId : undefined}
                 aria-expanded={expanded}
@@ -294,7 +321,7 @@ function InventoryListingCard({ listing, expanded, onToggle, cardRef }) {
       )
 }
 
-function FacilityListingCard({ listing, serviceType, expanded, onToggle, cardRef }) {
+function FacilityListingCard({ listing, serviceType, expanded, onToggle, onDelete, isDeleting, cardRef }) {
   const isStorage = serviceType === 'Storage'
   const detailsId = `facility-listing-details-${listing.id}`
   const metrics = isStorage
@@ -391,7 +418,16 @@ function FacilityListingCard({ listing, serviceType, expanded, onToggle, cardRef
           </dl>
         )}
 
-        <div className="mt-3 flex justify-end border-t border-[#e7eee8] pt-3">
+        <div className="mt-3 flex justify-between border-t border-[#e7eee8] pt-3">
+          <button
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-red-200 px-4 text-sm font-bold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={isDeleting}
+            onClick={onDelete}
+            type="button"
+          >
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+            {isDeleting ? 'Deleting…' : 'Delete'}
+          </button>
           <button
             aria-controls={expanded ? detailsId : undefined}
             aria-expanded={expanded}
@@ -408,9 +444,15 @@ function FacilityListingCard({ listing, serviceType, expanded, onToggle, cardRef
 }
 
 export default function FarmerEquipmentRentals({ initialService = 'Machinery' }) {
+  const [currentUser, setCurrentUser] = useState(() => getCurrentUser())
+  const [isFormOpen, setIsFormOpen] = useState(false)
+  const [deletingListingKey, setDeletingListingKey] = useState('')
+  const [deleteConfirmation, setDeleteConfirmation] = useState(null)
+  const [deleteToast, setDeleteToast] = useState(null)
   const [serviceType, setServiceType] = useState(initialService)
   const [inventoryCategory, setInventoryCategory] = useState('Machinery rental')
   const [photo, setPhoto] = useState(null)
+  const [isPhotoUploading, setIsPhotoUploading] = useState(false)
   const [initialListingState] = useState(() =>
     getSavedListingsState(),
   )
@@ -427,19 +469,26 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
   const isMachineryRental = isMachineryService && inventoryCategory === 'Machinery rental'
   const isStorageService = serviceType === 'Storage'
   const isValueAdditionService = serviceType === 'Value Addition'
-  const currentServiceListings = isMachineryService
-    ? inventoryListings
-    : isSaplingService
-      ? inventoryListings.filter((listing) => listing.category === 'Saplings')
-      : isStorageService
-      ? storageListings
-      : valueAdditionListings
+  const ownedInventoryListings = filterListingsByOwner(inventoryListings, currentUser)
+  const ownedStorageListings = filterListingsByOwner(storageListings, currentUser)
+  const ownedValueAdditionListings = filterListingsByOwner(valueAdditionListings, currentUser)
+  const currentServiceListings = [
+    ...ownedInventoryListings.map((listing) => ({ listing, displayType: 'inventory', listingType: 'inventory' })),
+    ...ownedStorageListings.map((listing) => ({ listing, displayType: 'Storage', listingType: 'storageFacilities' })),
+    ...ownedValueAdditionListings.map((listing) => ({ listing, displayType: 'Value Addition', listingType: 'valueAddition' })),
+  ]
+
+  useEffect(() => {
+    if (!deleteToast) return undefined
+    const timeoutId = window.setTimeout(() => setDeleteToast(null), 3500)
+    return () => window.clearTimeout(timeoutId)
+  }, [deleteToast])
 
   useEffect(() => {
     if (!shouldScrollToListing) return
     listingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     setShouldScrollToListing(false)
-  }, [currentServiceListings, shouldScrollToListing])
+  }, [shouldScrollToListing])
 
   useEffect(() => {
     let active = true;
@@ -462,22 +511,31 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
         .catch(() => {})
     }
 
+    function handleAuthChange(event) {
+      const user = event?.detail !== undefined ? event.detail : getCurrentUser()
+      setCurrentUser(user || null)
+      fetchAllFromBackend()
+    }
+
     syncSavedListings()
     fetchAllFromBackend()
-    initAuthSession().then(() => {
-      if (active) fetchAllFromBackend()
+    initAuthSession().then((user) => {
+      if (active) {
+        setCurrentUser(user || getCurrentUser())
+        fetchAllFromBackend()
+      }
     })
 
-    window.addEventListener(AUTH_CHANGE_EVENT, fetchAllFromBackend)
+    window.addEventListener(AUTH_CHANGE_EVENT, handleAuthChange)
     window.addEventListener(BUSINESS_LISTING_UPDATED_EVENT, syncSavedListings)
     return () => {
       active = false
-      window.removeEventListener(AUTH_CHANGE_EVENT, fetchAllFromBackend)
+      window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange)
       window.removeEventListener(BUSINESS_LISTING_UPDATED_EVENT, syncSavedListings)
     }
   }, [])
 
-  function handlePhotoChange(event) {
+  async function handlePhotoChange(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
@@ -492,18 +550,18 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
       return
     }
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') {
-        setMessage('Unable to read that photo. Please choose another one.')
-        return
-      }
-
-      setPhoto({ name: file.name, preview: reader.result })
+    setIsPhotoUploading(true)
+    setMessage('Uploading photo...')
+    try {
+      const imageUrl = await uploadImage(file)
+      setPhoto({ name: file.name, preview: imageUrl })
       setMessage('')
+    } catch (error) {
+      console.error('Unable to upload the inventory photo.', error)
+      setMessage(error?.message || 'Unable to upload that photo. Please choose another one.')
+    } finally {
+      setIsPhotoUploading(false)
     }
-    reader.onerror = () => setMessage('Unable to read that photo. Please choose another one.')
-    reader.readAsDataURL(file)
   }
 
   function resetForm(form) {
@@ -511,6 +569,24 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
     form.querySelector('#service-type').value = serviceType
     const categoryField = form.querySelector('#inventory-category')
     if (categoryField) categoryField.value = inventoryCategory
+  }
+
+  async function handleDeleteListing() {
+    if (!deleteConfirmation || deletingListingKey) return
+    const { listingType, listing } = deleteConfirmation
+    const listingKey = `${listingType}:${listing.id}`
+
+    setDeletingListingKey(listingKey)
+    try {
+      await deleteBusinessListing(listingType, listing.id)
+      setDeleteToast({ type: 'success', message: 'Listing deleted successfully.' })
+    } catch (error) {
+      console.error('Unable to delete the service listing.', error)
+      setDeleteToast({ type: 'error', message: 'Unable to delete this listing. Please try again.' })
+    } finally {
+      setDeletingListingKey('')
+      setDeleteConfirmation(null)
+    }
   }
 
   async function handleSubmit(event) {
@@ -539,6 +615,7 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
         setShouldScrollToListing(true)
         setMessage('')
         resetForm(form)
+        setIsFormOpen(false)
       } catch (error) {
         console.error('Unable to save the storage facility.', error)
         setMessage('Unable to save your storage facility. Please try again.')
@@ -563,6 +640,7 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
         setShouldScrollToListing(true)
         setMessage('')
         resetForm(form)
+        setIsFormOpen(false)
       } catch (error) {
         console.error('Unable to save the processing facility listing.', error)
         setMessage('Unable to save your facility details. Please try again.')
@@ -574,9 +652,11 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
       setMessage('Upload a photo before adding the listing.')
       return
     }
+    if (isPhotoUploading) return
 
     const formData = new FormData(form)
     const itemType = formData.get('itemType')
+    const listingOwner = currentUser || getCurrentUser()
     const newListing = {
       category: isSaplingService ? 'Saplings' : inventoryCategory,
       type: itemType,
@@ -593,6 +673,9 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
       photo: photo.name,
       image: photo.preview,
       company: getListingOwnerName(),
+      farmerId: listingOwner?.id ? String(listingOwner.id) : '',
+      farmerPhone: listingOwner?.mobile || listingOwner?.phone || '',
+      farmerName: listingOwner?.fullName || listingOwner?.name || '',
       listingSource: 'Farmer',
     }
     try {
@@ -603,6 +686,7 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
       setMessage('')
       resetForm(form)
       setPhoto(null)
+      setIsFormOpen(false)
     } catch (error) {
       console.error('Unable to save the inventory listing.', error)
       setMessage('Unable to save your listing. Please try again.')
@@ -665,8 +749,22 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
           </div>
         </section>
 
+        <div className="mt-5 flex justify-end">
+          <button
+            aria-controls="service-listing-form"
+            aria-expanded={isFormOpen}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#087b2d] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-[#066323] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
+            onClick={() => setIsFormOpen((open) => !open)}
+            type="button"
+          >
+            {isFormOpen ? 'Close form' : 'Add New Listing'}
+          </button>
+        </div>
+
+        {isFormOpen && (
         <form
           className="mt-5 rounded-2xl border border-[#edf1ed] bg-white p-6 shadow-[0_8px_28px_rgba(27,45,65,0.06)] max-[600px]:p-4"
+          id="service-listing-form"
           onSubmit={handleSubmit}
         >
           <div className="grid gap-x-5 sm:grid-cols-2">
@@ -1153,6 +1251,7 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
             </a>
             <button
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#087b2d] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-[#066323] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
+              disabled={isPhotoUploading}
               type="submit"
             >
               {isInventoryService ? (
@@ -1165,43 +1264,103 @@ export default function FarmerEquipmentRentals({ initialService = 'Machinery' })
                 <PackageCheck aria-hidden="true" className="h-5 w-5" />
               )}
               {isSaplingService
-                ? 'Publish Sapling Listing'
+                ? (isPhotoUploading ? 'Uploading Photo...' : 'Publish Sapling Listing')
                 : isMachineryService
-                ? 'Add Listing'
+                ? (isPhotoUploading ? 'Uploading Photo...' : 'Add Listing')
                 : isStorageService
                   ? 'Publish Storage Facility'
                   : 'Save Facility Details'}
             </button>
           </div>
         </form>
+        )}
 
         {currentServiceListings.length > 0 && (
           <section
             aria-live="polite"
-            aria-label={`Submitted ${serviceType.toLowerCase()} listings`}
+            aria-label="Your added service listings"
             className="mt-5 grid gap-4 sm:grid-cols-2 md:grid-cols-3"
             id="submitted-inventory-listing"
           >
-            {currentServiceListings.map((serviceListing, index) => {
+            {currentServiceListings.map(({ listing: serviceListing, displayType, listingType }, index) => {
+              const listingKey = `${listingType}:${serviceListing.id}`
               const cardProps = {
                 cardRef: index === currentServiceListings.length - 1 ? listingRef : undefined,
                 expanded: expandedListingId === serviceListing.id,
+                isDeleting: deletingListingKey === listingKey,
                 listing: serviceListing,
+                onDelete: () => setDeleteConfirmation({ listingType, listing: serviceListing }),
                 onToggle: () =>
                   setExpandedListingId((currentId) =>
                     currentId === serviceListing.id ? '' : serviceListing.id,
                   ),
               }
 
-              return isInventoryService ? (
-                <InventoryListingCard key={serviceListing.id} {...cardProps} />
+              return displayType === 'inventory' ? (
+                <InventoryListingCard key={`${displayType}-${serviceListing.id}`} {...cardProps} />
               ) : (
-                <FacilityListingCard key={serviceListing.id} {...cardProps} serviceType={serviceType} />
+                <FacilityListingCard key={`${displayType}-${serviceListing.id}`} {...cardProps} serviceType={displayType} />
               )
             })}
           </section>
         )}
       </div>
+      {deleteConfirmation && (
+        <div
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/50 px-4 py-6"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !deletingListingKey) {
+              setDeleteConfirmation(null)
+            }
+          }}
+        >
+          <section
+            aria-describedby="delete-listing-description"
+            aria-labelledby="delete-listing-title"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            role="alertdialog"
+          >
+            <h2 className="text-xl font-bold text-[#183b27]" id="delete-listing-title">
+              Delete this listing?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-[#526258]" id="delete-listing-description">
+              This will permanently remove “{deleteConfirmation.listing.name || deleteConfirmation.listing.facilityName || deleteConfirmation.listing.title || 'this listing'}” from your listings and other pages. This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                autoFocus
+                className="min-h-10 rounded-xl border border-[#d5ded7] px-4 text-sm font-semibold text-[#334238] transition hover:bg-[#f5f8f5] disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={Boolean(deletingListingKey)}
+                onClick={() => setDeleteConfirmation(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-red-700 px-4 text-sm font-bold text-white transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={Boolean(deletingListingKey)}
+                onClick={handleDeleteListing}
+                type="button"
+              >
+                <Trash2 aria-hidden="true" className="h-4 w-4" />
+                {deletingListingKey ? 'Deleting…' : 'Delete listing'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {deleteToast && (
+        <div
+          aria-live={deleteToast.type === 'error' ? 'assertive' : 'polite'}
+          className={`fixed bottom-5 right-5 z-[120] max-w-sm rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-xl ${
+            deleteToast.type === 'error' ? 'bg-rose-700' : 'bg-emerald-700'
+          }`}
+          role={deleteToast.type === 'error' ? 'alert' : 'status'}
+        >
+          {deleteToast.message}
+        </div>
+      )}
     </main>
   )
 }

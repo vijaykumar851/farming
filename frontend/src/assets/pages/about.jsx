@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AUTH_CHANGE_EVENT, getCurrentUser } from '../../services/authSession.js'
+import { helpComplaintApi } from '../../services/api.js'
 
 const RAITHANNA_SUPPORT_PHONE = '+91 98765 43210'
 const RAITHANNA_SUPPORT_PHONE_LINK = 'tel:+919876543210'
@@ -20,6 +21,8 @@ export function AboutUsPage() {
   const [inquiryTopic, setInquiryTopic] = useState('General Assistance')
   const [inquiryMessage, setInquiryMessage] = useState('')
   const [formSubmitted, setFormSubmitted] = useState(false)
+  const [isSubmittingInquiry, setIsSubmittingInquiry] = useState(false)
+  const [inquiryError, setInquiryError] = useState('')
 
   useEffect(() => {
     function syncUser(event) {
@@ -69,15 +72,34 @@ export function AboutUsPage() {
     return () => observer.disconnect()
   }, [isLoggedIn])
 
-  const handleSubmitInquiry = (e) => {
+  const handleSubmitInquiry = async (e) => {
     e.preventDefault()
-    setFormSubmitted(true)
-    setTimeout(() => {
-      setInquiryName(user?.fullName || user?.name || '')
-      setInquiryPhone(user?.mobile || user?.phone || '')
-      setInquiryMessage('')
-      setFormSubmitted(false)
-    }, 4000)
+    setInquiryError('')
+    setIsSubmittingInquiry(true)
+    try {
+      await helpComplaintApi.submitRequest({
+        name: inquiryName.trim(),
+        phone: inquiryPhone.trim(),
+        topic: inquiryTopic,
+        message: inquiryMessage.trim(),
+      })
+      setFormSubmitted(true)
+      setTimeout(() => {
+        setInquiryName(user?.fullName || user?.name || '')
+        setInquiryPhone(user?.mobile || user?.phone || '')
+        setInquiryMessage('')
+        setFormSubmitted(false)
+      }, 4000)
+    } catch (error) {
+      console.error('Unable to submit the support request.', error)
+      setInquiryError(
+        error.response?.data?.message ||
+        error.message ||
+        'Your support request could not be submitted. Please try again.',
+      )
+    } finally {
+      setIsSubmittingInquiry(false)
+    }
   }
 
   return (
@@ -507,6 +529,7 @@ export function AboutUsPage() {
                       <input
                         className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-[#183b27] placeholder:text-[#657368] outline-none transition focus:border-[#267444] focus:ring-2 focus:ring-[#267444]/20"
                         id="inquiry-name"
+                        maxLength={120}
                         onChange={(e) => setInquiryName(e.target.value)}
                         placeholder="e.g. Ramesh Kumar"
                         required
@@ -563,16 +586,22 @@ export function AboutUsPage() {
                       onChange={(e) => setInquiryMessage(e.target.value)}
                       placeholder="Please specify your crop, village/mandal, or the service you require..."
                       required
+                      maxLength={2000}
                       rows={3}
                       value={inquiryMessage}
                     />
                   </div>
 
+                  {inquiryError && (
+                    <p role="alert" className="text-sm text-red-700">{inquiryError}</p>
+                  )}
+
                   <button
                     className="w-full rounded-xl bg-[#267444] py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#1a5730] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#267444]"
+                    disabled={isSubmittingInquiry}
                     type="submit"
                   >
-                    Submit Support Request
+                    {isSubmittingInquiry ? 'Submitting...' : 'Submit Support Request'}
                   </button>
                 </form>
               )}

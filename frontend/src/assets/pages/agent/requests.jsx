@@ -44,6 +44,7 @@ const statusStyles = {
   'Quotation Received': 'border-purple-100 bg-purple-50 text-purple-700',
   Confirmed: 'border-emerald-100 bg-emerald-50 text-emerald-700',
   Completed: 'border-green-100 bg-green-50 text-green-700',
+  Cancelled: 'border-red-100 bg-red-50 text-red-700',
 }
 
 const requestStatusOptions = [
@@ -1357,13 +1358,18 @@ export default function AgentRequests() {
     }
   }, [])
 
-  const statuses = [...new Set(requests.map((request) => request.status))]
+  const activeRequests = requests.filter(
+    (request) => !['completed', 'cancelled', 'canceled'].includes(
+      String(request.status || '').trim().toLowerCase(),
+    ),
+  )
+  const statuses = [...new Set(activeRequests.map((request) => request.status))]
   const selectedRequest = requests.find(
     (request) => request.id === selectedRequestId,
   )
   const filteredRequests = useMemo(
     () =>
-      requests.filter((request) => {
+      activeRequests.filter((request) => {
         const matchesStatus =
           status === 'All statuses' || request.status === status
         const searchText = [
@@ -1379,7 +1385,7 @@ export default function AgentRequests() {
 
         return matchesStatus && searchText.includes(query.trim().toLowerCase())
       }),
-    [query, requests, status],
+    [activeRequests, query, status],
   )
 
   function updateRequest(requestId, updates) {
@@ -1520,7 +1526,9 @@ export default function AgentRequests() {
               {
                 label: 'Needs attention',
                 value: requests.filter(
-                  (request) => request.status !== 'Completed',
+                  (request) => !['completed', 'cancelled', 'canceled'].includes(
+                    String(request.status || '').trim().toLowerCase(),
+                  ),
                 ).length,
               },
               {
@@ -1654,18 +1662,11 @@ export default function AgentRequests() {
                           {request.location}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="space-y-1">
-                            <span
-                              className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold ${statusStyles[request.status] || 'border-slate-200 bg-slate-50 text-slate-700'}`}
-                            >
-                              {request.status}
-                            </span>
-                            {request.status === 'Completed' && (
-                              <p className="text-[10px] text-[#9aa59c]">
-                                Machine: {request.machine}
-                              </p>
-                            )}
-                          </div>
+                          <span
+                            className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold ${statusStyles[request.status] || 'border-slate-200 bg-slate-50 text-slate-700'}`}
+                          >
+                            {request.status}
+                          </span>
                         </td>
                         <td className="px-4 py-3">
                           <button
@@ -1693,7 +1694,7 @@ export default function AgentRequests() {
             </div>
 
             <div className="border-t border-[#edf0ed] px-4 py-3 text-[10px] text-[#9aa59c]">
-              Showing {filteredRequests.length} of {requests.length} requests
+              Showing {filteredRequests.length} of {activeRequests.length} requests
             </div>
           </section>
             </>

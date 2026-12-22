@@ -127,6 +127,20 @@ export async function downloadUploadedFile(fileUrl, fileName) {
   window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
 }
 
+export async function uploadImage(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await api.post('/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  const uploadedFile = response?.data || response;
+  const url = uploadedFile?.url || uploadedFile?.fileUrl;
+  if (typeof url !== 'string' || !url.trim()) {
+    throw new Error('The image upload did not return a URL.');
+  }
+  return url;
+}
+
 // 1. Authentication APIs
 export const authApi = {
   sendOtp: (mobile) => api.post('/auth/otp', { mobile }),
@@ -211,6 +225,7 @@ export const cropDiseaseApi = {
   getRequests: () => api.get('/crop-diseases/requests'),
   getFarmerRequests: (farmerKey) => api.get(`/crop-diseases/requests/farmer/${encodeURIComponent(farmerKey)}`),
   createRequest: (data) => api.post('/crop-diseases/requests', data),
+  deleteRequest: (id) => api.delete(`/crop-diseases/requests/${encodeURIComponent(id)}`),
   getReports: () => api.get('/crop-diseases/reports'),
   getFarmerReports: (farmerKey) => api.get(`/crop-diseases/reports/farmer/${encodeURIComponent(farmerKey)}`),
   getReportByRequestId: (requestId) => api.get(`/crop-diseases/reports/request/${encodeURIComponent(requestId)}`),
@@ -315,6 +330,12 @@ export const adminApi = {
   getDashboardStats: () => api.get('/admin/dashboard'),
   getSettings: () => api.get('/admin/settings'),
   saveSetting: (key, value) => api.post('/admin/settings', { key, value }),
+};
+
+export const helpComplaintApi = {
+  submitRequest: (data) => api.post('/help-complaints', data),
+  getRequests: () => api.get('/help-complaints'),
+  updateStatus: (id, status) => api.patch(`/help-complaints/${encodeURIComponent(id)}/status`, { status }),
 };
 
 // 12. Notifications & Messages APIs

@@ -309,7 +309,7 @@ public class AdminService {
                     "Farmer Support Request (" + fallback(ar.getStatus(), "New") + ")",
                     fallback(ar.getCrop(), "Crop") + " for " + fallback(ar.getFarmerName(), "Farmer"),
                     ar.getCreatedAt(),
-                    "/admin/enquiries")));
+                    "/admin/crops")));
         }
         for (CropDiseaseRequest cdr : diseaseRequests) {
             events.add(new EventItem(cdr.getCreatedAt(), activityMap(
@@ -333,7 +333,7 @@ public class AdminService {
                     "Soil Testing Request (" + fallback(str.getStatus(), "Pending") + ")",
                     fallback(str.getCrop(), "Crop") + " requested by " + fallback(str.getFarmerName(), "Farmer"),
                     str.getCreatedAt(),
-                    "/admin/enquiries")));
+                    "/admin/dashboard")));
         }
         for (BuyerOrder bo : buyerOrders) {
             events.add(new EventItem(bo.getCreatedAt(), activityMap(
@@ -341,7 +341,7 @@ public class AdminService {
                     "Buyer Order (" + fallback(bo.getStatus(), "Pending") + ")",
                     fallback(bo.getCropName(), "Produce") + " ordered by " + fallback(bo.getBuyerName(), "Buyer"),
                     bo.getCreatedAt(),
-                    "/admin/enquiries")));
+                    "/admin/dashboard")));
         }
         for (FarmVisitRequest fv : farmVisits) {
             events.add(new EventItem(fv.getSubmittedAt(), activityMap(
@@ -349,7 +349,7 @@ public class AdminService {
                     "Farm Visit Scheduled (" + fallback(fv.getStatus(), "Pending") + ")",
                     fallback(fv.getCrop(), "Farm") + " · Visitor: " + fallback(fv.getVisitorName(), "Visitor"),
                     fv.getSubmittedAt(),
-                    "/admin/enquiries")));
+                    "/admin/dashboard")));
         }
         for (DailyUpdate du : dailyUpdates) {
             events.add(new EventItem(du.getCreatedAt(), activityMap(
@@ -417,13 +417,13 @@ public class AdminService {
             items.add(approvalMap("Crop Disease Reports", "Farmer crop disease cases awaiting diagnosis", pendingDiseaseReqs, "disease", "/admin/disease"));
         }
         if (pendingSoilReqs > 0) {
-            items.add(approvalMap("Soil Test Requests", "Pending farm soil test bookings", pendingSoilReqs, "soil", "/admin/enquiries"));
+            items.add(approvalMap("Soil Test Requests", "Pending farm soil test bookings", pendingSoilReqs, "soil", "/admin/dashboard"));
         }
         if (pendingAgentReqs > 0) {
-            items.add(approvalMap("Active Crop Support Requests", "Farmer requests requiring agent fulfillment", pendingAgentReqs, "request", "/admin/enquiries"));
+            items.add(approvalMap("Active Crop Support Requests", "Farmer requests requiring agent fulfillment", pendingAgentReqs, "request", "/admin/crops"));
         }
         if (pendingBuyerOrders > 0) {
-            items.add(approvalMap("Pending Buyer Orders", "Produce orders awaiting farmer response", pendingBuyerOrders, "order", "/admin/enquiries"));
+            items.add(approvalMap("Pending Buyer Orders", "Produce orders awaiting farmer response", pendingBuyerOrders, "order", "/admin/dashboard"));
         }
         if (pendingLeaseApps > 0) {
             items.add(approvalMap("Lease Applications", "Tenancy applications under review or negotiation", pendingLeaseApps, "lease", "/admin/farmer-vendors"));

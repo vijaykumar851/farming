@@ -17,6 +17,9 @@ public class BusinessListingService {
     @Autowired
     private BusinessListingRepository businessListingRepository;
 
+    @Autowired
+    private CloudinaryService cloudinaryService;
+
     public List<BusinessListing> getListingsByType(String type) {
         if (type == null || type.isBlank()) {
             type = "crops";
@@ -116,6 +119,8 @@ public class BusinessListingService {
         if (listing.getImage() == null && listing.getImageUrl() != null) {
             listing.setImage(listing.getImageUrl());
         }
+        CloudinaryService.rejectInlineImageData(listing.getImageUrl());
+        CloudinaryService.rejectInlineImageData(listing.getPhoto());
 
         // Ensure unit fields
         if (listing.getUnit() == null && listing.getQuantityUnit() != null) {
@@ -186,8 +191,16 @@ public class BusinessListingService {
         if (updates.getFarmerName() != null) existing.setFarmerName(updates.getFarmerName());
         if (updates.getFarmerPhone() != null) existing.setFarmerPhone(updates.getFarmerPhone());
         if (updates.getStatus() != null) existing.setStatus(updates.getStatus());
-        if (updates.getImageUrl() != null) existing.setImageUrl(updates.getImageUrl());
-        if (updates.getImage() != null) existing.setImage(updates.getImage());
+        String oldImageUrl = existing.getImageUrl();
+        String updatedImageUrl = updates.getImageUrl() != null
+                ? updates.getImageUrl()
+                : updates.getImage();
+        if (updatedImageUrl != null) {
+            CloudinaryService.rejectInlineImageData(updatedImageUrl);
+            existing.setImageUrl(updatedImageUrl);
+            existing.setImage(updatedImageUrl);
+        }
+        CloudinaryService.rejectInlineImageData(updates.getPhoto());
         if (updates.getDescription() != null) existing.setDescription(updates.getDescription());
         if (updates.getHarvestDate() != null) existing.setHarvestDate(updates.getHarvestDate());
         if (updates.getAdditionalDetailsJson() != null) existing.setAdditionalDetailsJson(updates.getAdditionalDetailsJson());
@@ -213,11 +226,16 @@ public class BusinessListingService {
         if (updates.getDetails() != null) existing.setDetails(updates.getDetails());
 
         existing.setUpdatedAt(LocalDateTime.now());
-        return businessListingRepository.save(existing);
+        BusinessListing savedListing = businessListingRepository.save(existing);
+        if (!java.util.Objects.equals(oldImageUrl, savedListing.getImageUrl())) {
+            cloudinaryService.deleteImage(oldImageUrl);
+        }
+        return savedListing;
     }
 
     public void deleteListing(String type, String id) {
         BusinessListing existing = getListingById(id);
         businessListingRepository.delete(existing);
+        cloudinaryService.deleteImage(existing.getImageUrl());
     }
 }

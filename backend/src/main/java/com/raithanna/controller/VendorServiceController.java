@@ -3,10 +3,13 @@ package com.raithanna.controller;
 import com.raithanna.dto.ApiResponse;
 import com.raithanna.entity.MachineryRequest;
 import com.raithanna.entity.VendorService;
+import com.raithanna.service.CloudinaryService;
 import com.raithanna.service.VendorServiceService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -17,6 +20,9 @@ public class VendorServiceController {
 
     @Autowired
     private VendorServiceService vendorServiceService;
+
+    @Autowired
+    private CloudinaryService cloudinaryService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<VendorService>>> getServices(
@@ -46,8 +52,29 @@ public class VendorServiceController {
         return ResponseEntity.ok(ApiResponse.success("Vendor service created", vendorServiceService.createService(service)));
     }
 
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<VendorService>> createServiceWithImage(
+            @RequestPart("service") VendorService service,
+            @RequestPart(value = "image", required = false) MultipartFile image) {
+        if (image != null && !image.isEmpty()) {
+            service.setImageUrl(cloudinaryService.uploadImage(image));
+        }
+        return ResponseEntity.ok(ApiResponse.success("Vendor service created", vendorServiceService.createService(service)));
+    }
+
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<VendorService>> updateService(@PathVariable String id, @RequestBody VendorService updates) {
+        return ResponseEntity.ok(ApiResponse.success("Vendor service updated", vendorServiceService.updateService(id, updates)));
+    }
+
+    @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<VendorService>> updateServiceWithImage(
+            @PathVariable String id,
+            @RequestPart("service") VendorService updates,
+            @RequestPart(value = "image", required = false) MultipartFile image) {
+        if (image != null && !image.isEmpty()) {
+            updates.setImageUrl(cloudinaryService.uploadImage(image));
+        }
         return ResponseEntity.ok(ApiResponse.success("Vendor service updated", vendorServiceService.updateService(id, updates)));
     }
 

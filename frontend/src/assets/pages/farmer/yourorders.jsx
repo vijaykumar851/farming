@@ -171,7 +171,7 @@ function OrderTimeline({ status, date }) {
   )
 }
 
-function YourOrders({ user }) {
+function YourOrders({ user, authReady = true }) {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -180,6 +180,8 @@ function YourOrders({ user }) {
   const [activeOrderGroup, setActiveOrderGroup] = useState('progress')
 
   const loadOrders = useCallback(async () => {
+    if (!authReady) return
+
     const buyerPhone = user?.mobile || user?.phone
     if (!buyerPhone) {
       setOrders([])
@@ -236,18 +238,21 @@ function YourOrders({ user }) {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [user])
+  }, [authReady, user])
 
   useEffect(() => {
-    loadOrders()
+    if (!authReady) return undefined
+
+    const initialLoadId = window.setTimeout(loadOrders, 0)
     const refreshOrders = () => loadOrders()
     const intervalId = window.setInterval(refreshOrders, 30000)
     window.addEventListener('raithanna-notifications-updated', refreshOrders)
     return () => {
+      window.clearTimeout(initialLoadId)
       window.clearInterval(intervalId)
       window.removeEventListener('raithanna-notifications-updated', refreshOrders)
     }
-  }, [loadOrders])
+  }, [authReady, loadOrders])
 
   const sortedOrders = useMemo(() => (
     [...orders].sort((first, second) => (
@@ -286,7 +291,7 @@ function YourOrders({ user }) {
           </div>
           <button
             className="inline-flex items-center gap-2 rounded-lg border border-[#cbd9ce] bg-white px-4 py-2 text-sm font-semibold text-[#294a34] hover:bg-green-50 disabled:opacity-60"
-            disabled={refreshing}
+            disabled={!authReady || refreshing}
             onClick={loadOrders}
             type="button"
           >

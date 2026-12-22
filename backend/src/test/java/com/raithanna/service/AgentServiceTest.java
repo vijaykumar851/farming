@@ -2,8 +2,11 @@ package com.raithanna.service;
 
 import com.raithanna.entity.AgentRequest;
 import com.raithanna.entity.FarmerCropNeed;
+import com.raithanna.entity.User;
 import com.raithanna.repository.AgentRequestRepository;
+import com.raithanna.repository.BusinessListingRepository;
 import com.raithanna.repository.FarmerCropNeedRepository;
+import com.raithanna.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -16,6 +19,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -27,8 +31,35 @@ class AgentServiceTest {
     @Mock
     private FarmerCropNeedRepository farmerCropNeedRepository;
 
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private BusinessListingRepository businessListingRepository;
+
     @InjectMocks
     private AgentService agentService;
+
+    @Test
+    void includesActiveCropInFarmerProfiles() {
+        User farmer = new User();
+        farmer.setId(1L);
+        farmer.setFullName("Rakesh");
+        farmer.setRole("Farmer");
+
+        FarmerCropNeed cropNeed = new FarmerCropNeed();
+        cropNeed.setFarmerId("1");
+        cropNeed.setCrop("Avocado");
+
+        when(userRepository.findByRoleIn(anyList())).thenReturn(List.of(farmer));
+        when(farmerCropNeedRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(cropNeed));
+        when(agentRequestRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of());
+        when(businessListingRepository.findByTypeOrderByCreatedAtDesc("crops")).thenReturn(List.of());
+
+        Map<String, Object> profile = agentService.getFarmerProfiles().get(0);
+
+        assertEquals("Avocado", profile.get("activeCrop"));
+    }
 
     @Test
     void mapsRequirementProgressToFarmerCropNeedKeys() {

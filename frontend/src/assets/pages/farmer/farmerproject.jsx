@@ -1448,8 +1448,11 @@ function FarmerProject() {
       return []
     }
   })
+  const [submittingCropNeedIds, setSubmittingCropNeedIds] = useState(() => new Set())
+  const submittingCropNeedIdsRef = useRef(new Set())
   const loadedCropNeedsUserId = useRef('')
   const [editingCropNeedId, setEditingCropNeedId] = useState(null)
+  const [cropNeedToDelete, setCropNeedToDelete] = useState(null)
   const [cropNeedForm, setCropNeedForm] = useState(() => ({
     cropName: '',
     landSize: '',
@@ -2172,10 +2175,16 @@ function FarmerProject() {
   }
 
   async function submitCropNeed(cropId) {
+    const cropNeedKey = String(cropId)
+    if (submittingCropNeedIdsRef.current.has(cropNeedKey)) return
+
     const savedFarmer = currentUser || getCurrentUser()
     const currentUserId = savedFarmer?.id ? String(savedFarmer.id) : ''
-    const target = cropNeeds.find((cropNeed) => cropNeed.id === cropId)
-    if (!target) return
+    const target = cropNeeds.find((cropNeed) => String(cropNeed.id) === cropNeedKey)
+    if (!target || target.progress?.submitted) return
+
+    submittingCropNeedIdsRef.current.add(cropNeedKey)
+    setSubmittingCropNeedIds((current) => new Set(current).add(cropNeedKey))
 
     try {
       const agentRequestId = await persistCropNeedToAgentRequests(
@@ -2212,6 +2221,55 @@ function FarmerProject() {
     } catch (err) {
       console.error('Unable to submit crop need.', err)
       setCropNeedError(err?.message || 'Unable to submit crop need. Please try again.')
+    } finally {
+      submittingCropNeedIdsRef.current.delete(cropNeedKey)
+      setSubmittingCropNeedIds((current) => {
+        const next = new Set(current)
+        next.delete(cropNeedKey)
+        return next
+      })
+    }
+  }
+
+  function deleteCropNeed(cropId) {
+    const target = cropNeeds.find((cropNeed) => String(cropNeed.id) === String(cropId))
+    if (!target || target.progress?.submitted || submittingCropNeedIdsRef.current.has(String(cropId))) return
+
+    setCropNeedToDelete(target)
+  }
+
+  function confirmDeleteCropNeed() {
+    if (!cropNeedToDelete) return
+
+    const cropId = cropNeedToDelete.id
+    const target = cropNeeds.find((cropNeed) => String(cropNeed.id) === String(cropId))
+    if (!target || target.progress?.submitted || submittingCropNeedIdsRef.current.has(String(cropId))) {
+      setCropNeedToDelete(null)
+      return
+    }
+
+    const savedFarmer = currentUser || getCurrentUser()
+    const currentUserId = savedFarmer?.id ? String(savedFarmer.id) : ''
+    if (!currentUserId) {
+      setCropNeedError('Sign in again before deleting this crop request.')
+      setCropNeedToDelete(null)
+      return
+    }
+
+    try {
+      const next = cropNeeds.filter((cropNeed) => String(cropNeed.id) !== String(cropId))
+      saveFarmerCropNeedsToStorage(next, currentUserId)
+      setCropNeeds(next)
+      setCropNeedError('')
+      setCropNeedToDelete(null)
+      if (String(editingCropNeedId) === String(cropId)) {
+        setEditingCropNeedId(null)
+        setIsCropNeedFormOpen(false)
+      }
+    } catch (error) {
+      console.error('Unable to delete the draft crop request.', error)
+      setCropNeedError('Unable to delete this draft. Please try again.')
+      setCropNeedToDelete(null)
     }
   }
 
@@ -2401,7 +2459,9 @@ function FarmerProject() {
           )}
           {cropNeeds.length > 0 && (
             <div className="mt-4 grid w-full gap-3 text-left">
-              {cropNeeds.slice(0, 3).map((crop) => (
+              {cropNeeds.slice(0, 3).map((crop) => {
+                const isCropNeedSubmitting = submittingCropNeedIds.has(String(crop.id))
+                return (
                 <article
                   className="rounded-xl border border-[#dfe5e1] bg-white p-4 text-left sm:p-5"
                   key={crop.id}
@@ -2410,7 +2470,7 @@ function FarmerProject() {
                     <h4 className="text-lg font-bold text-[#1d3024]">
                       {crop.crop}
                     </h4>
-                    {!crop.progress?.submitted && (
+                    {!crop.progress?.submitted && !isCropNeedSubmitting && (
                       <div className="flex shrink-0 flex-col items-stretch gap-2">
                         <button
                           className="min-h-10 rounded-lg border border-[#16813b] px-4 text-sm font-semibold text-[#116b31] transition hover:bg-[#eff8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087a31]"
@@ -2469,27 +2529,39 @@ function FarmerProject() {
                         ))}
                     </dl>
                   )}
-                  <div className="mt-3 flex justify-end gap-2">
-                    {crop.progress?.submitted && (
-                      <a
-                        className="inline-flex min-h-10 items-center rounded-lg border border-[#16813b] px-4 text-sm font-semibold text-[#116b31] no-underline transition hover:bg-[#eff8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087a31]"
-                        href={`/crop-help-progress?cropNeedId=${encodeURIComponent(crop.id)}`}
-                      >
-                        View Progress
-                      </a>
-                    )}
-                    {!crop.progress?.submitted && (
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    {!crop.progress?.submitted && !isCropNeedSubmitting && (
                       <button
-                        className="min-h-10 rounded-lg bg-[#087a31] px-4 text-sm font-semibold text-white transition hover:bg-[#066326] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087a31]"
+                        className="min-h-10 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                         type="button"
-                        onClick={() => submitCropNeed(crop.id)}
+                        onClick={() => deleteCropNeed(crop.id)}
                       >
-                        Submit
+                        Delete
                       </button>
                     )}
+                    <div className="ml-auto flex justify-end gap-2">
+                      {crop.progress?.submitted ? (
+                        <a
+                          className="inline-flex min-h-10 items-center rounded-lg border border-[#16813b] px-4 text-sm font-semibold text-[#116b31] no-underline transition hover:bg-[#eff8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087a31]"
+                          href={`/crop-help-progress?cropNeedId=${encodeURIComponent(crop.id)}`}
+                        >
+                          View Progress
+                        </a>
+                      ) : (
+                        <button
+                          className="min-h-10 rounded-lg bg-[#087a31] px-4 text-sm font-semibold text-white transition hover:bg-[#066326] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087a31]"
+                          disabled={isCropNeedSubmitting}
+                          type="button"
+                          onClick={() => submitCropNeed(crop.id)}
+                        >
+                          {isCropNeedSubmitting ? 'Submitting…' : 'Submit'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </article>
-              ))}
+                )
+              })}
             </div>
           )}
           <button
@@ -2713,7 +2785,11 @@ function FarmerProject() {
                       </div>
                     )}
                     <span className="absolute left-3 top-3 max-w-[75%] truncate rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-[#167333]">
-                      {details.displayServiceType || details.type || product.category}
+                      {details.displayServiceType ||
+                        details.itemType ||
+                        (details.type && details.type !== 'inventory'
+                          ? details.type
+                          : product.category)}
                     </span>
                     {details.warrantyPeriod && (
                       <span className="absolute right-3 top-3 max-w-[45%] truncate rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-[#167333]">
@@ -2746,6 +2822,34 @@ function FarmerProject() {
                     </div>
                     <div className="space-y-1 text-xs text-[#526057]">
                       <p><span className="font-semibold">Location:</span> {product.location}</p>
+                      {details.itemType && (
+                        <p>
+                          <span className="font-semibold">
+                            {details.category === 'Machinery rental' ? 'Machine type:' : 'Product type:'}
+                          </span>{' '}
+                          {details.itemType}
+                        </p>
+                      )}
+                      {details.quantity !== undefined &&
+                        details.quantity !== null &&
+                        details.quantity !== '' && (
+                          <p>
+                            <span className="font-semibold">
+                              {details.category === 'Machinery rental'
+                                ? 'Available machines:'
+                                : 'Available quantity:'}
+                            </span>{' '}
+                            {details.quantity}
+                            {details.unit ? ` ${details.unit}` : ''}
+                          </p>
+                        )}
+                      {details.category === 'Machinery rental' && details.duration && (
+                        <p>
+                          <span className="font-semibold">Rental duration:</span>{' '}
+                          {details.duration}{' '}
+                          {Number(details.duration) === 1 ? 'day' : 'days'}
+                        </p>
+                      )}
                       {details.yearsUsed && (
                         <p><span className="font-semibold">Years used:</span> {details.yearsUsed}</p>
                       )}
@@ -2901,6 +3005,47 @@ function FarmerProject() {
               </a>
             )}
           </div>
+        </div>
+      )}
+
+      {cropNeedToDelete && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#102016]/60 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setCropNeedToDelete(null)
+          }}
+        >
+          <section
+            aria-describedby="delete-crop-need-description"
+            aria-labelledby="delete-crop-need-title"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            role="alertdialog"
+          >
+            <h2 className="text-xl font-extrabold text-[#18271e]" id="delete-crop-need-title">
+              Delete this draft?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-[#526057]" id="delete-crop-need-description">
+              Delete the draft crop request for “{cropNeedToDelete.crop || cropNeedToDelete.cropName}”? This cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                autoFocus
+                className="min-h-10 rounded-lg border border-[#d5dfd7] px-4 text-sm font-semibold text-[#415047] transition hover:bg-[#f5f8f5]"
+                onClick={() => setCropNeedToDelete(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="min-h-10 rounded-lg bg-red-700 px-4 text-sm font-bold text-white transition hover:bg-red-800"
+                onClick={confirmDeleteCropNeed}
+                type="button"
+              >
+                Delete draft
+              </button>
+            </div>
+          </section>
         </div>
       )}
 

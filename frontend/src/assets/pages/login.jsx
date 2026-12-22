@@ -99,7 +99,13 @@ function getDashboardDestination(authData, selectedRole, selectedVendorType, ret
 }
 
 export default function Login() {
-  const [mobile, setMobile] = useState("");
+  const [loginParams] = useState(() => new URLSearchParams(window.location.search));
+  const requestedRole = loginParams.get("role");
+  const requestedVendorType = loginParams.get("vendorType");
+  const returnTo = getSafeReturnPath(loginParams.get("returnTo"));
+  const registeredNotice = loginParams.get("registered") === "1";
+
+  const [mobile, setMobile] = useState(() => loginParams.get("mobile") || "");
   const [otpDigits, setOtpDigits] = useState(Array(6).fill(""));
   const otp = otpDigits.join("");
   const otpInputRefs = useRef([]);
@@ -108,12 +114,9 @@ export default function Login() {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUnregistered, setIsUnregistered] = useState(false);
+  const [showRegisteredPopup, setShowRegisteredPopup] = useState(registeredNotice);
   const [message, setMessage] = useState("");
   const [isError, setIsError] = useState(false);
-  const [loginParams] = useState(() => new URLSearchParams(window.location.search));
-  const requestedRole = loginParams.get("role");
-  const requestedVendorType = loginParams.get("vendorType");
-  const returnTo = getSafeReturnPath(loginParams.get("returnTo"));
   const initialRole =
     requestedRole === "Buyer"
       ? "Vendor"
@@ -134,6 +137,16 @@ export default function Login() {
       window.history.replaceState(window.history.state, "", window.location.pathname);
     }
   }, []);
+
+  useEffect(() => {
+    if (!showRegisteredPopup) return undefined;
+
+    const timerId = window.setTimeout(() => {
+      setShowRegisteredPopup(false);
+    }, 6000);
+
+    return () => window.clearTimeout(timerId);
+  }, [showRegisteredPopup]);
 
   useEffect(() => {
     if (resendCountdown <= 0) return undefined;
@@ -326,6 +339,33 @@ export default function Login() {
 
   return (
     <div className="flex min-h-[calc(100vh-76px)] items-center justify-center bg-[#f7f9fb] px-4 py-8 max-[760px]:min-h-[calc(100vh-110px)]">
+      {showRegisteredPopup && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-end px-4">
+          <div
+            aria-live="polite"
+            className="pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-xl border border-green-200 bg-white px-4 py-3 shadow-[0_12px_32px_rgba(27,45,65,0.18)]"
+            role="status"
+          >
+            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-700 text-xs font-bold text-white">
+              ✓
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-gray-900">Account created successfully</p>
+              <p className="mt-0.5 text-sm text-gray-600">
+                Please log in with your mobile number and OTP.
+              </p>
+            </div>
+            <button
+              aria-label="Dismiss notification"
+              className="shrink-0 rounded-lg px-1.5 text-lg leading-none text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+              onClick={() => setShowRegisteredPopup(false)}
+              type="button"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
       <div className="w-full max-w-[450px] rounded-2xl border border-[#e1e7ed] bg-white px-6 py-8 shadow-[0_8px_24px_rgba(27,45,65,0.08)] sm:px-10">
         <div className="mb-7 text-center">
           <img

@@ -9,9 +9,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -19,6 +21,9 @@ class BusinessListingServiceTest {
 
     @Mock
     private BusinessListingRepository businessListingRepository;
+
+    @Mock
+    private CloudinaryService cloudinaryService;
 
     @InjectMocks
     private BusinessListingService businessListingService;
@@ -67,5 +72,22 @@ class BusinessListingServiceTest {
         assertThat(businessListingService.getListingsByFarmer("crops", "", "9642417265")).hasSize(1);
         assertThat(businessListingService.getListingsByFarmer("crops", "1", "")).hasSize(1);
         assertThat(businessListingService.getListingsByFarmer("crops", "", "")).isEmpty();
+    }
+
+    @Test
+    void deletesReplacedCloudinaryImageAfterSavingListing() {
+        String oldImageUrl = "https://res.cloudinary.com/iaiyr52d/image/upload/v123/raithanna/old.jpg";
+        BusinessListing existing = new BusinessListing();
+        existing.setId("listing-1");
+        existing.setImageUrl(oldImageUrl);
+
+        BusinessListing updates = new BusinessListing();
+        updates.setImageUrl("https://res.cloudinary.com/iaiyr52d/image/upload/f_auto,q_auto/v456/raithanna/new.jpg");
+        when(businessListingRepository.findById("listing-1")).thenReturn(Optional.of(existing));
+        when(businessListingRepository.save(any(BusinessListing.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        businessListingService.updateListing("crops", "listing-1", updates);
+
+        verify(cloudinaryService).deleteImage(oldImageUrl);
     }
 }

@@ -2,22 +2,49 @@ import {
   adminApi,
   agentApi,
   businessListingApi,
-  buyerOrderApi,
   cropDiseaseApi,
-  farmVisitApi,
-  soilTestingApi,
+  helpComplaintApi,
   vendorServiceApi,
 } from '../../services/api.js';
 import { getCurrentUser } from '../../services/authSession.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Bell, BookOpen, Bug, ChartNoAxesCombined, ChevronLeft, Clock, Droplets, Eye, EyeOff, Fence, LayoutDashboard, Leaf, LockKeyhole, LogOut, Mail, Megaphone, Menu, MessageSquare, Search, Settings, ShieldCheck, ShoppingBasket, Sprout, Store, Tractor, TrendingUp, UserRoundCheck, UserRoundCog, Users, Warehouse } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, BookOpen, Bug, ChevronLeft, Clock, Droplets, Eye, EyeOff, Fence, LayoutDashboard, Leaf, LockKeyhole, LogOut, Mail, Megaphone, Menu, MessageSquare, Search, Settings, ShieldCheck, ShoppingBasket, Sprout, Store, Tractor, TrendingUp, UserRoundCheck, UserRoundCog, Users, Warehouse } from 'lucide-react';
 import {
   getAgentApplicationsFromStorage,
   updateAgentApplicationStatusInStorage,
 } from "./applicationStore.js";
-import { BUSINESS_LISTING_UPDATED_EVENT, getBusinessListings, syncBusinessListingsFromBackend } from "../../services/businessListings.js";
-import { landService } from "../../services/tenancyService.js";
 import adminLogo from "../images/Logo.png";
+
+const ADMIN_READ_CACHE_TTL_MS = 30_000;
+const adminReadCache = new Map();
+
+function getCachedAdminData(key, load) {
+  const cached = adminReadCache.get(key);
+  if (cached?.value !== undefined && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.value);
+  }
+  if (cached?.promise) return cached.promise;
+
+  const entry = { expiresAt: 0, promise: null, value: undefined };
+  entry.promise = Promise.resolve()
+    .then(load)
+    .then((value) => {
+      entry.value = value;
+      entry.expiresAt = Date.now() + ADMIN_READ_CACHE_TTL_MS;
+      entry.promise = null;
+      return value;
+    })
+    .catch((error) => {
+      adminReadCache.delete(key);
+      throw error;
+    });
+  adminReadCache.set(key, entry);
+  return entry.promise;
+}
+
+function clearAdminReadCache() {
+  adminReadCache.clear();
+}
 
 function normalizeAdminSettingsMap(payload) {
   if (!payload) return {};
@@ -307,17 +334,38 @@ const adminSections = [
   { label: "Vendor Overview", path: "/admin/providers" },
   { label: "Agents", path: "/admin/agents" },
   { label: "Help & Complaints", path: "/admin/help-complaints" },
-  { label: "Enquiries & Requests", path: "/admin/enquiries" },
   { label: "Announcements", path: "/admin/announcements" },
-  { label: "Reports & Analytics", path: "/admin/reports" },
   { label: "Settings", path: "/admin/settings" },
 ];
 
 function AdminHeader({ onMenuClick }) {
   const [search, setSearch] = useState("");
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notificationsRef = useRef(null);
   const matches = search.trim()
     ? adminSections.filter((section) => section.label.toLowerCase().includes(search.trim().toLowerCase()))
     : [];
+
+  useEffect(() => {
+    if (!notificationsOpen) return undefined;
+
+    function handleOutsideClick(event) {
+      if (!notificationsRef.current?.contains(event.target)) {
+        setNotificationsOpen(false);
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") setNotificationsOpen(false);
+    }
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [notificationsOpen]);
 
   const logout = async () => {
     try {
@@ -325,6 +373,7 @@ function AdminHeader({ onMenuClick }) {
     } catch (logoutError) {
       console.error("Could not end the admin session on the server.", logoutError);
     }
+    clearAdminReadCache();
     window.location.href = "/admin/login";
   };
 
@@ -374,15 +423,43 @@ function AdminHeader({ onMenuClick }) {
       </div>
 
       <div className="flex items-center gap-3 sm:gap-5">
-        <a
-          href="/admin/enquiries"
-          aria-label="Open requests requiring attention"
-          title="Review requests"
-          className="relative rounded-xl p-2.5 text-gray-600 hover:bg-gray-50"
-        >
-          <Bell size={21} />
-          <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white" />
-        </a>
+        <div ref={notificationsRef} className="relative">
+          <button
+            type="button"
+            aria-label="Notifications"
+            aria-expanded={notificationsOpen}
+            aria-controls="admin-notifications-menu"
+            title="Notifications"
+            onClick={() => setNotificationsOpen((open) => !open)}
+            className="rounded-xl p-2.5 text-gray-600 hover:bg-gray-50"
+          >
+            <Bell size={21} />
+          </button>
+          {notificationsOpen && (
+            <div
+              id="admin-notifications-menu"
+              className="absolute right-0 top-full z-50 mt-2 w-72 overflow-hidden rounded-xl border border-gray-100 bg-white shadow-xl"
+            >
+              <div className="border-b border-gray-100 px-4 py-3">
+                <h2 className="text-sm font-semibold text-gray-900">Notifications</h2>
+                <p className="mt-1 text-xs text-gray-500">Open a review queue.</p>
+              </div>
+              {[
+                { label: "Help & Complaints", path: "/admin/help-complaints" },
+                { label: "Agent Applications", path: "/admin/agents" },
+              ].map((item) => (
+                <a
+                  key={item.path}
+                  href={item.path}
+                  onClick={() => setNotificationsOpen(false)}
+                  className="block px-4 py-3 text-sm text-gray-700 transition hover:bg-green-50 hover:text-green-800"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
 
         <div className="hidden sm:block h-9 w-px bg-gray-200" />
 
@@ -440,9 +517,7 @@ const menuGroups = [
     label: "SUPPORT & OPERATIONS",
     items: [
       { label: "Help & Complaints", path: "/admin/help-complaints", icon: MessageSquare },
-      { label: "Enquiries & Requests", path: "/admin/enquiries", icon: Bell },
       { label: "Announcements", path: "/admin/announcements", icon: Megaphone },
-      { label: "Reports & Analytics", path: "/admin/reports", icon: ChartNoAxesCombined },
     ],
   },
   {
@@ -575,7 +650,7 @@ function AdminLayout({ activePage, children }) {
 
   useEffect(() => {
     let active = true;
-    adminApi.getSession()
+    getCachedAdminData("session", () => adminApi.getSession())
       .then((response) => {
         if (active) {
           setSessionState(response?.success ? "authenticated" : "unauthenticated");
@@ -1012,9 +1087,6 @@ function PendingApprovals({ approvals = [] }) {
           </p>
         </div>
 
-        <a href="/admin/enquiries" className="text-sm font-semibold text-green-700 hover:underline">
-          View All
-        </a>
       </div>
 
       <div className="space-y-4">
@@ -1028,7 +1100,7 @@ function PendingApprovals({ approvals = [] }) {
           return (
             <a
               key={item.title}
-              href={item.href || "/admin/enquiries"}
+              href={item.href || "/admin/dashboard"}
               className="flex items-center gap-3 p-3 border border-gray-100 rounded-xl hover:bg-gray-50 transition"
             >
               <div className={`p-3 rounded-xl ${style.color}`}>
@@ -1069,7 +1141,7 @@ function DashboardOverview() {
 
   useEffect(() => {
     let active = true;
-    adminApi.getDashboardStats()
+    getCachedAdminData("dashboard-stats", () => adminApi.getDashboardStats())
       .then((res) => {
         if (!res?.success || !res?.data) {
           throw new Error(res?.message || "Unable to load admin dashboard metrics.");
@@ -1232,6 +1304,7 @@ function AdminLogin() {
         email: email.trim(),
         password,
       });
+      clearAdminReadCache();
       if (!response?.success) {
         throw new Error(response?.message || "Admin login failed.");
       }
@@ -1452,271 +1525,6 @@ function AdminDashboard() {
   return AdminDashboard;
 })();
 
-const FarmerVendorManagement = (() => {
-const listingSources = [
-  { type: "crops", category: "Crops" },
-  { type: "lands", category: "Land" },
-  { type: "inventory", category: "Agri-Inputs & Equipment" },
-  { type: "valueAddition", category: "Value addition & processing" },
-  { type: "storageFacilities", category: "Storage facilities" },
-];
-
-function formatListingDate(value) {
-  if (!value) return "Date not provided";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "Date not provided"
-    : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-}
-
-function normalizeListing(source, listing) {
-  let category = source.category;
-  let title = "Business listing";
-  let quantity = "Not provided";
-  let price = "Not provided";
-  let details = [];
-
-  if (source.type === "crops") {
-    category = "Crops";
-    title = listing.crop || title;
-    quantity = listing.quantity ? `${listing.quantity} quintals` : quantity;
-    price = listing.price ? `₹${listing.price} / quintal` : price;
-    details = [["Quality / grade", listing.quality], ["Harvest date", formatListingDate(listing.harvestDate)], ["Pickup location", listing.location]];
-  } else if (source.type === "lands") {
-    category = "Land";
-    title = listing.landName || `Farmland · Survey ${listing.surveyNumber || "details"}`;
-    quantity = listing.area ? `${listing.area} ${listing.unit || "acres"}` : quantity;
-    price = listing.proposedRent ? `₹${listing.proposedRent} / ${listing.leaseDuration || "lease"}` : price;
-    details = [["Survey number", listing.surveyNumber], ["Lease duration", listing.leaseDuration], ["Village / mandal", [listing.village, listing.mandal].filter(Boolean).join(", ")]];
-  } else if (source.type === "inventory") {
-    category = listing.category || "Agri-Inputs & Equipment";
-    title = listing.name || listing.type || title;
-    quantity = listing.quantity ? `${listing.quantity} ${listing.unit || "units"}` : quantity;
-    price = listing.price ? `₹${listing.price}${listing.priceBasis ? ` / ${listing.priceBasis}` : ""}` : price;
-    details = [["Item type", listing.type], ["Brand / variety", listing.brand], ["Rental duration", listing.duration && `${listing.duration} days`], ["Description", listing.description]];
-  } else if (source.type === "valueAddition") {
-    category = "Value addition & processing";
-    title = listing.facilityName || title;
-    quantity = listing.capacity ? `${listing.capacity} ${listing.unit || ""}`.trim() : quantity;
-    price = "Contact farmer";
-    details = [["Processing category", listing.facilityType], ["Services", listing.details], ["Contact", listing.contact]];
-  } else if (source.type === "storageFacilities") {
-    category = "Storage facilities";
-    title = listing.facilityName || title;
-    quantity = listing.availableCapacity
-      ? `${listing.availableCapacity} ${listing.capacityUnit || ""} available`.trim()
-      : quantity;
-    price = listing.rentalPrice
-      ? `₹${listing.rentalPrice} / ${[listing.weightUnit, listing.rentalDuration].filter(Boolean).join(" / ")}`
-      : price;
-    details = [["Storage type", listing.storageType], ["Total capacity", listing.totalCapacity && `${listing.totalCapacity} ${listing.capacityUnit || ""}`], ["Suitable produce", listing.suitableCrops], ["Description", listing.description], ["Contact", listing.contact]];
-  }
-
-  return {
-    id: listing.id || `${source.type}-${listing.createdAt || title}`,
-    farmer: listing.farmerName || listing.ownerName || "Farmer name not provided",
-    category,
-    title,
-    location: listing.location || [listing.village, listing.mandal, listing.district].filter(Boolean).join(", ") || "Location not provided",
-    price,
-    quantity,
-    status: listing.status || "Active",
-    date: formatListingDate(listing.createdAt),
-    details: details.filter(([, value]) => value !== undefined && value !== ""),
-  };
-}
-
-const statusColors = {
-  Active: "bg-green-100 text-green-700",
-  Pending: "bg-orange-100 text-orange-700",
-  Sold: "bg-gray-100 text-gray-700",
-  Blocked: "bg-red-100 text-red-700",
-};
-
-async function readBusinessCenterListings() {
-  const nonLandSources = listingSources.filter((source) => source.type !== "lands");
-  await Promise.all(
-    nonLandSources.map((source) => syncBusinessListingsFromBackend(source.type).catch(() => [])),
-  );
-  const listings = nonLandSources.flatMap((source) =>
-    getBusinessListings(source.type).map((listing) => normalizeListing(source, listing)),
-  );
-  const landListings = await landService.getAllLands();
-  return [
-    ...listings,
-    ...landListings.map((listing) => normalizeListing({ type: "lands" }, listing)),
-  ];
-}
-
-function FarmerVendorManagement() {
-  const [listings, setListings] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("All categories");
-  const [statusFilter, setStatusFilter] = useState("All statuses");
-  const [selectedListing, setSelectedListing] = useState(null);
-
-  useEffect(() => {
-    async function refreshListings() {
-      try {
-        const businessListings = await readBusinessCenterListings();
-        setListings(businessListings);
-        setLoadError("");
-      } catch (error) {
-        console.error("Unable to load Farmer Business Center listings.", error);
-        setListings([]);
-        setLoadError("Business Center listings could not be loaded. Please refresh and try again.");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    refreshListings();
-    window.addEventListener("raithanna-store-updated", refreshListings);
-    window.addEventListener(BUSINESS_LISTING_UPDATED_EVENT, refreshListings);
-    return () => {
-      window.removeEventListener("raithanna-store-updated", refreshListings);
-      window.removeEventListener(BUSINESS_LISTING_UPDATED_EVENT, refreshListings);
-    };
-  }, []);
-
-  const categories = [...new Set(listings.map((listing) => listing.category))];
-  const filteredListings = useMemo(() => listings.filter((listing) => {
-    const matchesSearch = Object.values(listing).flat().join(" ").toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = categoryFilter === "All categories" || listing.category === categoryFilter;
-    const matchesStatus = statusFilter === "All statuses" || listing.status === statusFilter;
-    return matchesSearch && matchesCategory && matchesStatus;
-  }), [listings, search, categoryFilter, statusFilter]);
-  const activeCount = listings.filter((listing) => listing.status === "Active").length;
-  const pendingCount = listings.filter((listing) => listing.status === "Pending").length;
-
-  return (
-    <div className="space-y-6">
-      <header>
-        <p className="text-sm font-semibold text-green-700">Farmer Business Center</p>
-        <h1 className="mt-1 text-2xl font-bold text-gray-900">Vendors</h1>
-        <p className="mt-1 text-sm text-gray-500">Review items and services listed by farmers, separately from registered service providers.</p>
-      </header>
-
-      {loadError && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</p>}
-      {loading && <p className="text-sm text-gray-500">Loading Farmer Business Center listings...</p>}
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          ["Total listings", listings.length, "bg-green-50 text-green-700"],
-          ["Active listings", activeCount, "bg-blue-50 text-blue-700"],
-          ["Pending review", pendingCount, "bg-orange-50 text-orange-700"],
-          ["Business categories", categories.length, "bg-purple-50 text-purple-700"],
-        ].map(([label, value, color]) => (
-          <div key={label} className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-gray-500">{label}</p>
-              <span className={`rounded-xl px-3 py-2 text-sm font-bold ${color}`}>●</span>
-            </div>
-            <p className="mt-4 text-3xl font-bold text-gray-900">{value}</p>
-            <p className="mt-2 text-xs text-gray-400">Business Center</p>
-          </div>
-        ))}
-      </div>
-
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <input
-            aria-label="Search farmer vendor listings"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search farmer, product or location..."
-            className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-green-600 lg:max-w-md"
-          />
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <select aria-label="Filter by listing category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="rounded-xl border border-gray-200 px-4 py-3 text-sm">
-              <option>All categories</option>
-              {categories.map((category) => <option key={category}>{category}</option>)}
-            </select>
-            <select aria-label="Filter by listing status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-gray-200 px-4 py-3 text-sm">
-              <option>All statuses</option>
-              {["Active", "Pending", "Sold", "Blocked"].map((status) => <option key={status}>{status}</option>)}
-            </select>
-          </div>
-        </div>
-      </section>
-
-      <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-gray-100 p-5">
-          <div>
-            <h2 className="font-semibold text-gray-900">Business Center Listings</h2>
-            <p className="mt-1 text-sm text-gray-500">Farmer-owned products, equipment, land and facilities</p>
-          </div>
-          <span className="text-sm text-gray-500">{filteredListings.length} listings</span>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left">
-            <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-              <tr>
-                {["Listing", "Farmer", "Category", "Location", "Price / quantity", "Status", "Actions"].map((heading) => (
-                  <th key={heading} className="px-5 py-4">{heading}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {filteredListings.map((listing) => (
-                <tr key={listing.id} className="hover:bg-gray-50">
-                  <td className="px-5 py-4">
-                    <p className="font-semibold text-gray-900">{listing.title}</p>
-                    <p className="mt-1 text-xs text-gray-500">{listing.id} · {listing.date}</p>
-                  </td>
-                  <td className="px-5 py-4 text-sm text-gray-700">{listing.farmer}</td>
-                  <td className="px-5 py-4 text-sm text-gray-700">{listing.category}</td>
-                  <td className="px-5 py-4 text-sm text-gray-700">{listing.location}</td>
-                  <td className="px-5 py-4 text-sm text-gray-700">
-                    <p className="font-medium">{listing.price}</p>
-                    <p className="mt-1 text-xs text-gray-500">{listing.quantity}</p>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className={`rounded-full px-3 py-1 text-xs font-medium ${statusColors[listing.status] || "bg-gray-100 text-gray-700"}`}>{listing.status}</span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <button type="button" onClick={() => setSelectedListing(listing)} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100">
-                      View
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {filteredListings.length === 0 && !loading && !loadError && <p className="p-10 text-center text-sm text-gray-500">No listings match your filters.</p>}
-        </div>
-      </section>
-
-      {selectedListing && (
-        <AdminDetailsDialog
-          title={selectedListing.title}
-          subtitle={`${selectedListing.category} · ${selectedListing.id} · Listed by ${selectedListing.farmer}`}
-          status={selectedListing.status}
-          onClose={() => setSelectedListing(null)}
-          sections={[
-            {
-              title: "Listing information",
-              fields: [
-                ["Farmer", selectedListing.farmer],
-                ["Category", selectedListing.category],
-                ["Location", selectedListing.location],
-                ["Price / rate", selectedListing.price],
-                ["Quantity / capacity", selectedListing.quantity],
-                ["Date listed", selectedListing.date],
-              ],
-            },
-            { title: "Listing details", fields: selectedListing.details },
-          ]}
-        />
-      )}
-    </div>
-  );
-}
-
-  return FarmerVendorManagement;
-})();
 
 const UserManagement = (() => {
 const initialUsers = [];
@@ -1900,7 +1708,7 @@ function UserManagementContent({ initialRole }) {
   useEffect(() => {
     let active = true;
 
-    adminApi.getUsers()
+    getCachedAdminData("users", () => adminApi.getUsers())
       .then((response) => {
         if (!response?.success || !Array.isArray(response.data)) {
           throw new Error(response?.message || "The server returned an invalid user list.");
@@ -1966,6 +1774,7 @@ function UserManagementContent({ initialRole }) {
       } else if (typeof user.id === "number") {
         await adminApi.updateUserStatus(user.id, status);
       }
+      clearAdminReadCache();
 
       const nextUsers = users.map((currentUser) =>
         currentUser.id === user.id
@@ -2131,8 +1940,6 @@ function UserManagementContent({ initialRole }) {
                 <option value="Farmer">Farmers</option>
                 <option value="Vendor">Vendors</option>
                 <option value="Agent">Agents</option>
-                <option value="Tenant Farmer">Tenant Farmers</option>
-                <option value="Landowner">Landowners</option>
               </select>
             )}
 
@@ -2493,14 +2300,6 @@ const pageData = {
     rows: [],
     filters: ["All", "Active", "Pending", "Blocked"],
   },
-  "/admin/crops": {
-    title: "Crop Listings",
-    subtitle: "Review and manage farmer crop listings.",
-    search: "Search crop listings...",
-    columns: ["Crop", "Farmer", "Quantity", "Price / Unit", "Status"],
-    rows: [],
-    filters: ["All", "Active", "Available", "Pending", "Sold"],
-  },
   "/admin/disease": {
     title: "Crop Disease",
     subtitle: "Review crop disease reports submitted by farmers.",
@@ -2513,17 +2312,9 @@ const pageData = {
     title: "Help & Complaints",
     subtitle: "Review support requests and complaints submitted by platform users.",
     search: "Search help requests and complaints...",
-    columns: ["Ticket", "Submitted By", "Topic", "Submitted Date", "Status"],
+    columns: ["Ticket", "Submitted By", "Mobile Number", "Topic", "Message", "Submitted Date", "Status"],
     rows: [],
     filters: ["All", "Open", "In Review", "Resolved"],
-  },
-  "/admin/enquiries": {
-    title: "Enquiries & Requests",
-    subtitle: "Manage farmer enquiries and service requests.",
-    search: "Search enquiries...",
-    columns: ["Farmer", "Request Type", "Description", "Date", "Status"],
-    rows: [],
-    filters: ["All", "Pending", "In Progress", "Resolved", "Approved", "Completed", "Confirmed"],
   },
   "/admin/announcements": {
     title: "Announcements",
@@ -2558,6 +2349,7 @@ const statusColors = {
   Reviewed: "bg-blue-100 text-blue-700",
   "In Progress": "bg-blue-100 text-blue-700",
   "In Review": "bg-blue-100 text-blue-700",
+  New: "bg-blue-100 text-blue-700",
   Pending: "bg-orange-100 text-orange-700",
   Open: "bg-orange-100 text-orange-700",
   Booked: "bg-purple-100 text-purple-700",
@@ -2569,8 +2361,6 @@ const statusColors = {
 
 function getRecordStorageKey(path) {
   if (path === "/admin/announcements") return "raithanna-admin-announcements";
-  if (path === "/admin/enquiries") return "raithanna-admin-enquiries";
-  if (path === "/admin/help-complaints") return "raithanna-admin-help-complaints";
   return `raithanna-admin-records:${path}`;
 }
 
@@ -2606,7 +2396,7 @@ function FarmersPage() {
   useEffect(() => {
     let active = true;
 
-    adminApi.getUsers()
+    getCachedAdminData("users", () => adminApi.getUsers())
       .then((response) => {
         if (!response?.success || !Array.isArray(response.data)) {
           throw new Error(response?.message || "The server returned an invalid user list.");
@@ -2808,6 +2598,264 @@ function FarmersPage() {
   );
 }
 
+function CropListingsPage() {
+  const [listings, setListings] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [selectedListing, setSelectedListing] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+
+    const readRecords = (result, label) => {
+      if (result.status === "rejected") {
+        console.error(`Could not load ${label}.`, result.reason);
+        return { records: [], error: label };
+      }
+
+      const response = result.value;
+      const records = Array.isArray(response?.data)
+        ? response.data
+        : Array.isArray(response)
+          ? response
+          : null;
+      if (!records || response?.success === false) {
+        const error = response?.message || `The server returned an invalid ${label} list.`;
+        console.error(`Could not load ${label}.`, error);
+        return { records: [], error: label };
+      }
+      return { records, error: "" };
+    };
+
+    Promise.allSettled([
+      getCachedAdminData("listings:crops", () => businessListingApi.getListings("crops")),
+      getCachedAdminData("agent-requests", () => agentApi.getRequests()),
+    ])
+      .then(([listingsResult, requestsResult]) => {
+        const listingResult = readRecords(listingsResult, "crop listings");
+        const requestResult = readRecords(requestsResult, "crop enquiries");
+        const cropEnquiries = requestResult.records
+          .filter((request) => {
+            const crop = String(request.crop || "").trim().toLowerCase();
+            return crop && !["crop", "crop need", "crop support"].includes(crop);
+          })
+          .map((request) => {
+            const requirements = Array.isArray(request.requirements)
+              ? request.requirements.join(", ")
+              : String(request.requirements || request.serviceNeeded || "");
+            return {
+              ...request,
+              id: `enquiry-${request.id}`,
+              name: request.crop,
+              farmer: request.farmerName || request.farmer || "Farmer name not provided",
+              farmerPhone: request.farmerPhone || request.phone || "",
+              location: request.location || "Location not provided",
+              quantity: request.landArea || "Not provided",
+              price: "Not provided",
+              description: [
+                "Agent Support",
+                requirements,
+                request.notes,
+              ].filter(Boolean).join(" · "),
+              requirements,
+              status: normalizeDisplayStatus(request.status, "Pending"),
+              listingType: "Enquiry",
+              isEnquiry: true,
+            };
+          });
+
+        if (active) {
+          setListings([
+            ...listingResult.records.map((listing) => ({
+              ...listing,
+              name: listing.crop || listing.title || listing.name || "Crop listing",
+              farmer: listing.farmerName || listing.ownerName || "Farmer name not provided",
+              location: listing.location || [listing.village, listing.mandal, listing.district, listing.state].filter(Boolean).join(", ") || "Location not provided",
+              quantity: listing.quantity === undefined || listing.quantity === null
+                ? "Not provided"
+                : `${listing.quantity} ${listing.unit || listing.quantityUnit || ""}`.trim(),
+              price: listing.price === undefined || listing.price === null
+                ? "Not provided"
+                : `₹${Number(listing.price).toLocaleString("en-IN")}${listing.priceUnit || listing.unit ? ` / ${listing.priceUnit || listing.unit}` : ""}`,
+              status: normalizeDisplayStatus(listing.status, "Active"),
+            })),
+            ...cropEnquiries,
+          ]);
+          setLoadError(
+            [listingResult.error, requestResult.error].filter(Boolean).length
+              ? `Some records could not be loaded: ${[listingResult.error, requestResult.error].filter(Boolean).join(" and ")}.`
+              : "",
+          );
+        }
+      })
+      .catch((error) => {
+        console.error("Could not load crop listings.", error);
+        if (active) {
+          setLoadError(
+            error.response?.data?.message ||
+            error.message ||
+            "Could not load crop listings from the database.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredListings = listings.filter((listing) => {
+    const matchesSearch = [
+      listing.name,
+      listing.farmer,
+      listing.farmerPhone,
+      listing.location,
+      listing.quantity,
+      listing.price,
+      listing.description,
+      listing.requirements,
+    ].some((value) => String(value || "").toLowerCase().includes(search.toLowerCase()));
+    return matchesSearch && (statusFilter === "All" || listing.status === statusFilter);
+  });
+
+  const listingFields = (listing) => [
+    ["Crop", listing.name],
+    ["Record type", listing.listingType || "Crop listing"],
+    ["Farmer", listing.farmer],
+    ["Farmer phone", listing.farmerPhone],
+    ["Location", listing.location],
+    ["Quantity", listing.quantity],
+    ["Price", listing.price],
+    ["Quality / variety", listing.quality || listing.variety],
+    ["Harvest date", listing.harvestDate],
+    ["Listing type", listing.listingType],
+    ["Description", listing.description],
+    ["Support requirements", listing.requirements],
+    ["Submitted", listing.createdAt ? formatAdminRecordDate(listing.createdAt) : listing.submittedOn ? formatAdminRecordDate(listing.submittedOn) : ""],
+    ["Status", listing.status],
+    ["Created", listing.createdAt ? formatAdminRecordDate(listing.createdAt) : ""],
+  ].filter(([, value]) => value && value !== "Not provided");
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-bold text-gray-900">Crop Listings</h1>
+        <p className="mt-1 text-sm text-gray-500">Crop listings and crop-specific enquiries submitted by farmers.</p>
+      </header>
+
+      {loadError && (
+        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          Could not load crop listings: {loadError}
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat title="Total Listings" value={listings.length} icon="▤" color="bg-green-50 text-green-700" description="" />
+        <Stat title="Active" value={listings.filter((listing) => ["Active", "Available"].includes(listing.status)).length} icon="✓" color="bg-blue-50 text-blue-700" description="" />
+        <Stat title="Pending" value={listings.filter((listing) => listing.status === "Pending").length} icon="◷" color="bg-orange-50 text-orange-700" description="" />
+        <Stat title="Filtered Results" value={filteredListings.length} icon="⌕" color="bg-purple-50 text-purple-700" description="" />
+      </div>
+
+      <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <input
+            aria-label="Search crop listings"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search crop, farmer or location..."
+            className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-green-600 md:max-w-md"
+          />
+          <select
+            aria-label="Filter crop listings by status"
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+            className="rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-green-600"
+          >
+            {["All", "Active", "Available", "New", "Pending", "Sold", "Blocked"].map((status) => (
+              <option key={status}>{status}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-gray-100 p-5">
+          <h2 className="font-semibold text-gray-900">Farmer Crop Listings & Enquiries</h2>
+          <span className="text-sm text-gray-500">{filteredListings.length} records</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1100px] text-left">
+            <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+              <tr>
+                {["Crop", "Farmer", "Location", "Quantity", "Price", "Details", "Date", "Status", "Actions"].map((column) => (
+                  <th key={column} className="px-5 py-4">{column}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {filteredListings.map((listing, index) => (
+                <tr key={listing.id || `${listing.name}-${index}`} className="hover:bg-gray-50">
+                  <td className="px-5 py-4 text-sm font-semibold text-gray-900">
+                    {listing.name}
+                    {listing.isEnquiry && <span className="mt-1 block text-xs font-normal text-blue-700">Enquiry</span>}
+                  </td>
+                  <td className="px-5 py-4 text-sm text-gray-700">{listing.farmer}</td>
+                  <td className="px-5 py-4 text-sm text-gray-700">{listing.location}</td>
+                  <td className="px-5 py-4 text-sm text-gray-700">{listing.quantity}</td>
+                  <td className="px-5 py-4 text-sm text-gray-700">{listing.price}</td>
+                  <td className="max-w-xs px-5 py-4 text-sm text-gray-700">{listing.description || "Not provided"}</td>
+                  <td className="px-5 py-4 text-sm text-gray-700">
+                    {formatAdminRecordDate(listing.createdAt || listing.submittedOn || listing.date)}
+                  </td>
+                  <td className="px-5 py-4">
+                    <span className={`rounded-full px-3 py-1 text-xs font-medium ${statusColors[listing.status] || "bg-gray-100 text-gray-700"}`}>
+                      {listing.status}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4">
+                    <button
+                      type="button"
+                      aria-label={`View ${listing.name}`}
+                      onClick={() => setSelectedListing(listing)}
+                      className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                    >
+                      View
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {filteredListings.length === 0 && (
+            <p className="p-10 text-center text-sm text-gray-500">
+              {isLoading
+                ? "Loading crop listings..."
+                : search || statusFilter !== "All"
+                  ? "No crop listings match your filters."
+                  : "No crop listings found in the database."}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {selectedListing && (
+        <AdminDetailsDialog
+          title={selectedListing.name}
+          subtitle={`Crop listing · ${selectedListing.id || "No ID"}`}
+          status={selectedListing.status}
+          onClose={() => setSelectedListing(null)}
+          sections={[{ title: "Listing details", fields: listingFields(selectedListing) }]}
+        />
+      )}
+    </div>
+  );
+}
+
 function ManagementTable({ path, config }) {
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState("");
@@ -2832,34 +2880,33 @@ function ManagementTable({ path, config }) {
     };
 
     const loadRecords = async () => {
-      const settingsRes = await adminApi.getSettings().catch(() => ({ data: [] }));
-      const settingsMap = normalizeAdminSettingsMap(settingsRes?.data);
-
-      if (path === "/admin/crops") {
-        const [cropsRes, projectsRes] = await Promise.all([
-          businessListingApi.getListings("crops").catch(() => ({ data: [] })),
-          businessListingApi.getListings("projects").catch(() => ({ data: [] })),
+      if (path === "/admin/help-complaints") {
+        const response = await helpComplaintApi.getRequests();
+        const records = Array.isArray(response?.data) ? response.data : null;
+        if (!records || response?.success === false) {
+          throw new Error(response?.message || "The server returned an invalid help request list.");
+        }
+        return records.map((item) => [
+          `SUP-${item.id}`,
+          item.name || "Name not provided",
+          item.phone || "Not provided",
+          item.topic || "General Assistance",
+          item.message || "",
+          formatAdminRecordDate(item.submittedAt),
+          normalizeDisplayStatus(item.status, "Open"),
         ]);
-        const items = [
-          ...(Array.isArray(cropsRes?.data) ? cropsRes.data : []),
-          ...(Array.isArray(projectsRes?.data) ? projectsRes.data : []),
-        ];
-        return applyStatusOverrides(
-          items.map((item) => [
-            item.title || "Crop Listing",
-            item.farmerName || item.ownerName || "Farmer",
-            item.quantity ? `${item.quantity} ${item.unit || ""}`.trim() : "N/A",
-            item.price ? `₹${Number(item.price).toLocaleString("en-IN")}${item.unit ? ` / ${item.unit}` : ""}` : "Market Rate",
-            normalizeDisplayStatus(item.status, "Active"),
-          ]),
-          settingsMap,
-        );
       }
+
+      const settingsRes = await getCachedAdminData("settings", () => adminApi.getSettings())
+        .catch(() => ({ data: [] }));
+      const settingsMap = normalizeAdminSettingsMap(settingsRes?.data);
 
       if (path === "/admin/disease") {
         const [reqRes, repRes] = await Promise.all([
-          cropDiseaseApi.getRequests().catch(() => ({ data: [] })),
-          cropDiseaseApi.getReports().catch(() => ({ data: [] })),
+          getCachedAdminData("disease-requests", () => cropDiseaseApi.getRequests())
+            .catch(() => ({ data: [] })),
+          getCachedAdminData("disease-reports", () => cropDiseaseApi.getReports())
+            .catch(() => ({ data: [] })),
         ]);
         const reqRows = (Array.isArray(reqRes?.data) ? reqRes.data : []).map((item) => [
           item.farmerName || "Farmer",
@@ -2880,9 +2927,12 @@ function ManagementTable({ path, config }) {
 
       if (path === "/admin/machinery") {
         const [servicesRes, inventoryRes, requestsRes] = await Promise.all([
-          vendorServiceApi.getServices("MACHINERY").catch(() => ({ data: [] })),
-          businessListingApi.getListings("inventory").catch(() => ({ data: [] })),
-          vendorServiceApi.getMachineryRequests().catch(() => ({ data: [] })),
+          getCachedAdminData("services:machinery", () => vendorServiceApi.getServices("MACHINERY"))
+            .catch(() => ({ data: [] })),
+          getCachedAdminData("listings:inventory", () => businessListingApi.getListings("inventory"))
+            .catch(() => ({ data: [] })),
+          getCachedAdminData("machinery-requests", () => vendorServiceApi.getMachineryRequests())
+            .catch(() => ({ data: [] })),
         ]);
         const serviceRows = (Array.isArray(servicesRes?.data) ? servicesRes.data : []).map((item) => [
           item.title || item.machineName || item.serviceName || "Machinery",
@@ -2910,8 +2960,10 @@ function ManagementTable({ path, config }) {
 
       if (path === "/admin/storage") {
         const [servicesRes, facilitiesRes] = await Promise.all([
-          vendorServiceApi.getServices("STORAGE").catch(() => ({ data: [] })),
-          businessListingApi.getListings("storageFacilities").catch(() => ({ data: [] })),
+          getCachedAdminData("services:storage", () => vendorServiceApi.getServices("STORAGE"))
+            .catch(() => ({ data: [] })),
+          getCachedAdminData("listings:storage", () => businessListingApi.getListings("storageFacilities"))
+            .catch(() => ({ data: [] })),
         ]);
         const serviceRows = (Array.isArray(servicesRes?.data) ? servicesRes.data : []).map((item) => [
           item.title || item.serviceName || "Storage Facility",
@@ -2928,62 +2980,6 @@ function ManagementTable({ path, config }) {
           normalizeDisplayStatus(item.status, "Active"),
         ]);
         return applyStatusOverrides([...serviceRows, ...facilityRows], settingsMap);
-      }
-
-      if (path === "/admin/enquiries") {
-        const [agentReqs, soilReqs, machReqs, visitReqs, ordersRes, agentApps] = await Promise.all([
-          agentApi.getRequests().catch(() => ({ data: [] })),
-          soilTestingApi.getRequests().catch(() => ({ data: [] })),
-          vendorServiceApi.getMachineryRequests().catch(() => ({ data: [] })),
-          farmVisitApi.getRequests().catch(() => ({ data: [] })),
-          buyerOrderApi.getAllOrders().catch(() => ({ data: [] })),
-          agentApi.getApplications().catch(() => ({ data: [] })),
-        ]);
-        const rowsList = [
-          ...(Array.isArray(agentReqs?.data) ? agentReqs.data : []).map((r) => [
-            r.farmerName || "Farmer",
-            "Agent Support",
-            `${r.crop || "Crop"}${r.requirements ? ` · ${r.requirements}` : ""}`,
-            formatAdminRecordDate(r.createdAt || r.submittedOn),
-            normalizeDisplayStatus(r.status, "Pending"),
-          ]),
-          ...(Array.isArray(soilReqs?.data) ? soilReqs.data : []).map((r) => [
-            r.farmerName || "Farmer",
-            "Soil Testing",
-            `${r.crop || "Soil Sample"}${r.location ? ` · ${r.location}` : ""}`,
-            formatAdminRecordDate(r.requestedOn || r.createdAt),
-            normalizeDisplayStatus(r.status, "Pending"),
-          ]),
-          ...(Array.isArray(machReqs?.data) ? machReqs.data : []).map((r) => [
-            r.farmerName || "Farmer",
-            "Machinery Rental",
-            `${r.machineryType || "Machinery"}${r.acres ? ` (${r.acres} Acres)` : ""}`,
-            formatAdminRecordDate(r.date || r.createdAt),
-            normalizeDisplayStatus(r.status, "Pending"),
-          ]),
-          ...(Array.isArray(visitReqs?.data) ? visitReqs.data : []).map((r) => [
-            r.visitorName || r.farmer || "Visitor",
-            "Farm Visit",
-            `${r.crop || "Farm"}${r.mandal ? ` · ${r.mandal}` : ""}`,
-            formatAdminRecordDate(r.visitDate || r.submittedAt),
-            normalizeDisplayStatus(r.status, "Pending"),
-          ]),
-          ...(Array.isArray(ordersRes?.data) ? ordersRes.data : []).map((r) => [
-            r.buyerName || "Buyer",
-            "Buyer Order",
-            `${r.cropName || "Produce"} (${r.quantity ?? 0} ${r.unit || "Quintals"})`,
-            formatAdminRecordDate(r.orderDate || r.createdAt),
-            normalizeDisplayStatus(r.status, "Pending"),
-          ]),
-          ...(Array.isArray(agentApps?.data) ? agentApps.data : []).map((a) => [
-            a.fullName || a.name || "Applicant",
-            "Agent Application",
-            a.district || a.location || "Field Agent Application",
-            formatAdminRecordDate(a.createdAt),
-            normalizeDisplayStatus(a.status, "Pending"),
-          ]),
-        ];
-        return applyStatusOverrides(rowsList, settingsMap);
       }
 
       const stored = settingsMap[storageKey];
@@ -3009,15 +3005,20 @@ function ManagementTable({ path, config }) {
     return () => { active = false; };
   }, [path]);
 
-  const isSettingsBacked = path === "/admin/announcements" || path === "/admin/help-complaints";
+  const isSettingsBacked = path === "/admin/announcements";
 
   const saveRows = async (nextRows, updatedRowIndex = -1, nextStatus = "") => {
     try {
       const storageKey = getRecordStorageKey(path);
-      if (isSettingsBacked) {
+      if (path === "/admin/help-complaints" && updatedRowIndex >= 0 && nextStatus) {
+        const ticketId = String(rows[updatedRowIndex]?.[0] || "").replace(/^SUP-/, "");
+        if (!ticketId) throw new Error("The support request ticket ID is missing.");
+        await helpComplaintApi.updateStatus(ticketId, nextStatus);
+      } else if (isSettingsBacked) {
         await adminApi.saveSetting(storageKey, JSON.stringify(nextRows));
       } else if (updatedRowIndex >= 0 && nextStatus) {
-        const res = await adminApi.getSettings().catch(() => ({ data: [] }));
+        const res = await getCachedAdminData("settings", () => adminApi.getSettings())
+          .catch(() => ({ data: [] }));
         const map = normalizeAdminSettingsMap(res?.data);
         const existingOverrides = map[`${storageKey}:overrides`] && typeof map[`${storageKey}:overrides`] === "object"
           ? map[`${storageKey}:overrides`]
@@ -3029,6 +3030,7 @@ function ManagementTable({ path, config }) {
           JSON.stringify({ ...existingOverrides, [key]: nextStatus }),
         );
       }
+      clearAdminReadCache();
       setRows(nextRows);
       setActionError("");
       return true;
@@ -3064,8 +3066,10 @@ function ManagementTable({ path, config }) {
   const statuses = config.filters.filter((item) => item !== "All");
   const isAnnouncement = path === "/admin/announcements";
   const isEmptyPage = isAnnouncement ||
-    path === "/admin/enquiries" ||
     path === "/admin/help-complaints";
+  const pendingCount = path === "/admin/help-complaints"
+    ? rows.filter((row) => ["Open", "In Review"].includes(row[lastColumn])).length
+    : rows.filter((row) => ["Pending", "Draft"].includes(row[lastColumn])).length;
 
   return (
     <div className="space-y-6">
@@ -3077,7 +3081,7 @@ function ManagementTable({ path, config }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat title="Total Records" value={rows.length} icon="▤" color="bg-green-50 text-green-700" description={isEmptyPage ? "" : undefined} />
         <Stat title="Active / Published" value={rows.filter((r) => ["Active", "Available", "Published", "Reviewed", "Resolved"].includes(r[lastColumn])).length} icon="✓" color="bg-blue-50 text-blue-700" description={isEmptyPage ? "" : undefined} />
-        <Stat title="Pending" value={rows.filter((r) => ["Pending", "Draft"].includes(r[lastColumn])).length} icon="◷" color="bg-orange-50 text-orange-700" description={isEmptyPage ? "" : undefined} />
+        <Stat title="Pending" value={pendingCount} icon="◷" color="bg-orange-50 text-orange-700" description={isEmptyPage ? "" : undefined} />
         <Stat title="Filtered Results" value={filteredRows.length} icon="⌕" color="bg-purple-50 text-purple-700" description={isEmptyPage ? "" : undefined} />
       </div>
 
@@ -3138,7 +3142,7 @@ function ManagementTable({ path, config }) {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[850px] text-left">
+          <table className={`w-full ${path === "/admin/help-complaints" ? "min-w-[1150px]" : "min-w-[850px]"} text-left`}>
             <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
               <tr>
                 {config.columns.map((column) => (
@@ -3151,7 +3155,7 @@ function ManagementTable({ path, config }) {
               {filteredRows.map((row, index) => (
                 <tr key={`${row[0]}-${index}`} className="hover:bg-gray-50">
                   {row.map((cell, cellIndex) => (
-                    <td key={cellIndex} className="px-5 py-4 text-sm text-gray-700">
+                    <td key={cellIndex} className={`px-5 py-4 text-sm text-gray-700 ${path === "/admin/help-complaints" && cellIndex === 4 ? "max-w-sm whitespace-normal break-words" : ""}`}>
                       {cellIndex === 0 ? (
                         <span className="font-semibold text-gray-900">{cell}</span>
                       ) : cellIndex === lastColumn ? (
@@ -3257,7 +3261,7 @@ function matchesVendorCategory(providerCategory, targetCategory) {
   return false;
 }
 
-function ProvidersPage({ initialCategory = "All categories" }) {
+function ProvidersPage({ initialCategory = "All categories", isVendorManagement = false }) {
   const [providers, setProviders] = useState([]);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState(initialCategory);
@@ -3272,7 +3276,7 @@ function ProvidersPage({ initialCategory = "All categories" }) {
 
   useEffect(() => {
     let active = true;
-    adminApi.getUsers()
+    getCachedAdminData("users", () => adminApi.getUsers())
       .then((res) => {
         if (!res?.success || !Array.isArray(res.data)) {
           throw new Error(res?.message || "Unable to load vendors from database.");
@@ -3322,7 +3326,10 @@ function ProvidersPage({ initialCategory = "All categories" }) {
     setVendorDetailsError("");
     setVendorDetailsLoading(true);
     try {
-      const response = await adminApi.getVendorDetails(provider.id);
+      const response = await getCachedAdminData(
+        `vendor-details:${provider.id}`,
+        () => adminApi.getVendorDetails(provider.id),
+      );
       if (!response?.success || !response?.data?.vendor) {
         throw new Error(response?.message || "Unable to load vendor details from database.");
       }
@@ -3370,6 +3377,7 @@ function ProvidersPage({ initialCategory = "All categories" }) {
   const updateProviderStatus = async (id, status) => {
     try {
       await adminApi.updateUserStatus(id, status);
+      clearAdminReadCache();
       setProviders((current) =>
         current.map((provider) => (provider.id === id ? { ...provider, status } : provider)),
       );
@@ -3400,12 +3408,18 @@ function ProvidersPage({ initialCategory = "All categories" }) {
             ← Vendor overview
           </a>
         )}
-        <h1 className="text-2xl font-bold text-gray-900">{categoryPage ? providerHeading : "Vendor Overview"}</h1>
-        <p className="mt-1 text-sm text-gray-500">{categoryPage ? `Browse and manage ${initialCategory.toLowerCase()} vendors.` : "Manage vendor registrations and agricultural services from one directory."}</p>
+        <h1 className="text-2xl font-bold text-gray-900">{isVendorManagement ? "Vendors" : categoryPage ? providerHeading : "Vendor Overview"}</h1>
+        <p className="mt-1 text-sm text-gray-500">
+          {isVendorManagement
+            ? "Registered vendor profiles from the platform."
+            : categoryPage
+              ? `Browse and manage ${initialCategory.toLowerCase()} vendors.`
+              : "Manage vendor registrations and agricultural services from one directory."}
+        </p>
       </div>
       {statusError && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{statusError}</p>}
 
-      {!categoryPage && (
+      {!categoryPage && !isVendorManagement && (
         <section aria-label="Vendor categories" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {providerCategoryLinks.map(({ category, label, description, path, icon: Icon, color }) => (
             <a key={category} href={path} className="group flex min-h-28 items-start justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-green-200 hover:shadow-md">
@@ -3423,10 +3437,10 @@ function ProvidersPage({ initialCategory = "All categories" }) {
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat title="Total Vendors" value={scopedProviders.length} icon="♧" color="bg-green-50 text-green-700" />
-        <Stat title="Active Vendors" value={scopedProviders.filter((provider) => provider.status === "Active").length} icon="✓" color="bg-blue-50 text-blue-700" />
-        <Stat title="Pending Review" value={scopedProviders.filter((provider) => provider.status === "Pending").length} icon="◷" color="bg-orange-50 text-orange-700" />
-        <Stat title="Vendor Categories" value={categories.length} icon="⌕" color="bg-purple-50 text-purple-700" />
+        <Stat title={isVendorManagement ? "Total Profiles" : "Total Vendors"} value={scopedProviders.length} icon="♧" color="bg-green-50 text-green-700" />
+        <Stat title={isVendorManagement ? "Active" : "Active Vendors"} value={scopedProviders.filter((provider) => provider.status === "Active").length} icon="✓" color="bg-blue-50 text-blue-700" />
+        <Stat title={isVendorManagement ? "Pending" : "Pending Review"} value={scopedProviders.filter((provider) => provider.status === "Pending").length} icon="◷" color="bg-orange-50 text-orange-700" />
+        <Stat title={isVendorManagement ? "Filtered Results" : "Vendor Categories"} value={isVendorManagement ? filteredProviders.length : categories.length} icon="⌕" color="bg-purple-50 text-purple-700" />
       </div>
 
       <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
@@ -3434,11 +3448,12 @@ function ProvidersPage({ initialCategory = "All categories" }) {
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search providers, services or locations..."
+            placeholder={isVendorManagement ? "Search vendor profiles..." : "Search providers, services or locations..."}
+            aria-label={isVendorManagement ? "Search vendor profiles" : "Search providers, services or locations"}
             className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-green-600 lg:max-w-md"
           />
           <div className="flex flex-col gap-3 sm:flex-row">
-            {categoryPage ? (
+            {isVendorManagement ? null : categoryPage ? (
               <span className="rounded-xl bg-green-50 px-4 py-3 text-sm font-medium text-green-800">{initialCategory}</span>
             ) : (
               <select
@@ -3452,7 +3467,7 @@ function ProvidersPage({ initialCategory = "All categories" }) {
               </select>
             )}
             <select
-              aria-label="Filter by provider status"
+              aria-label={isVendorManagement ? "Filter vendors by status" : "Filter by provider status"}
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
               className="rounded-xl border border-gray-200 px-4 py-3 text-sm"
@@ -3461,6 +3476,7 @@ function ProvidersPage({ initialCategory = "All categories" }) {
               <option>Active</option>
               <option>Pending</option>
               <option>Blocked</option>
+              <option>Rejected</option>
             </select>
           </div>
         </div>
@@ -3469,8 +3485,8 @@ function ProvidersPage({ initialCategory = "All categories" }) {
       <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
         <div className="flex items-center justify-between border-b border-gray-100 p-5">
           <div>
-            <h2 className="font-semibold text-gray-900">Provider Directory</h2>
-            <p className="mt-1 text-sm text-gray-500">Registered profiles across all service categories</p>
+            <h2 className="font-semibold text-gray-900">{isVendorManagement ? "Vendor Profiles" : "Provider Directory"}</h2>
+            <p className="mt-1 text-sm text-gray-500">{isVendorManagement ? "Registered vendor profiles from the platform" : "Registered profiles across all service categories"}</p>
           </div>
           <span className="text-sm text-gray-500">
             {isLoading ? "Loading..." : `${filteredProviders.length} providers`}
@@ -3529,7 +3545,7 @@ function ProvidersPage({ initialCategory = "All categories" }) {
             </tbody>
           </table>
           {filteredProviders.length === 0 && (
-            <p className="p-10 text-center text-sm text-gray-500">No providers found.</p>
+            <p className="p-10 text-center text-sm text-gray-500">{isLoading ? "Loading vendor profiles..." : isVendorManagement ? "No registered vendor profiles found." : "No providers found."}</p>
           )}
         </div>
       </div>
@@ -3712,102 +3728,6 @@ function ProvidersPage({ initialCategory = "All categories" }) {
   );
 }
 
-function ReportsPage() {
-  const [reportStats, setReportStats] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-
-    adminApi.getDashboardStats()
-      .then((response) => {
-        if (!response?.success || !response.data) {
-          throw new Error(response?.message || "The server returned invalid report data.");
-        }
-        if (active) {
-          setReportStats(response.data);
-          setLoadError("");
-        }
-      })
-      .catch((error) => {
-        console.error("Could not load admin report statistics.", error);
-        if (active) {
-          setLoadError(
-            error.response?.data?.message ||
-            error.message ||
-            "Could not load report statistics.",
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const stats = reportStats || {};
-  const totalUsers = Number(stats.totalUsers || 0);
-  const farmers = Number(stats.totalFarmers || 0);
-  const providers = Number(stats.totalVendors || 0);
-  const agents = Number(stats.totalAgents || 0);
-  const profileGroups = [
-    ["Farmers", farmers],
-    ["Service Providers", providers],
-    ["Agents", agents],
-    ["Other Users", Math.max(totalUsers - farmers - providers - agents, 0)],
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Reports & Analytics</h1>
-        <p className="mt-1 text-sm text-gray-500">Review platform activity and performance.</p>
-      </div>
-      {loadError && (
-        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
-          Could not load report statistics: {loadError}
-        </p>
-      )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat title="Registered Farmers" value={isLoading ? "…" : loadError ? "—" : farmers} icon="♧" color="bg-green-50 text-green-700" description="Registered farmer profiles" />
-        <Stat title="Service Providers" value={isLoading ? "…" : loadError ? "—" : providers} icon="⚙" color="bg-blue-50 text-blue-700" description="Registered vendor profiles" />
-        <Stat title="Crop Listings" value={isLoading ? "…" : loadError ? "—" : Number(stats.totalCropListings || 0)} icon="♧" color="bg-orange-50 text-orange-700" description="Current platform records" />
-        <Stat title="Soil Test Requests" value={isLoading ? "…" : loadError ? "—" : Number(stats.totalSoilTests || 0)} icon="▤" color="bg-purple-50 text-purple-700" description="Submitted requests" />
-      </div>
-      <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-        <h2 className="font-semibold text-gray-900">Registered User Profiles</h2>
-        <div className="mt-5 space-y-5">
-          {profileGroups.map(([name, count]) => {
-            const percentage = totalUsers > 0
-              ? Math.round((count / totalUsers) * 100)
-              : 0;
-            return (
-            <div key={name}>
-              <div className="mb-2 flex justify-between text-sm">
-                <span className="text-gray-700">{name}</span>
-                <span className="font-semibold text-gray-900">
-                  {isLoading ? "…" : loadError ? "—" : `${count} · ${percentage}%`}
-                </span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-gray-100">
-                <div
-                  className="h-full rounded-full bg-green-600"
-                  style={{ width: `${isLoading || loadError ? 0 : percentage}%` }}
-                />
-              </div>
-            </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 const defaultAdminSettings = {
   name: "Raithanna Admin",
   email: "admin@raithanna.com",
@@ -3821,7 +3741,7 @@ function SettingsPage() {
 
   useEffect(() => {
     let active = true;
-    adminApi.getSettings()
+    getCachedAdminData("settings", () => adminApi.getSettings())
       .then((res) => {
         const remote = normalizeAdminSettingsMap(res?.data);
         if (active) {
@@ -3847,6 +3767,7 @@ function SettingsPage() {
       await Promise.all(
         Object.entries(settings).map(([k, v]) => adminApi.saveSetting(k, String(v))),
       );
+      clearAdminReadCache();
       setSaved(true);
       setError("");
     } catch (saveError) {
@@ -3896,15 +3817,15 @@ function AdminManagementPages({ activePage }) {
   const providerCategory = providerCategoryLinks.find(({ path }) => path === activePage);
 
   if (activePage === "/admin/farmer-vendors") {
-    content = <FarmerVendorManagement />;
+    content = <ProvidersPage key={activePage} isVendorManagement />;
   } else if (activePage === "/admin/farmers") {
     content = <FarmersPage />;
+  } else if (activePage === "/admin/crops") {
+    content = <CropListingsPage />;
   } else if (activePage === "/admin/providers") {
     content = <ProvidersPage key={activePage} />;
   } else if (providerCategory) {
     content = <ProvidersPage key={activePage} initialCategory={providerCategory.category} />;
-  } else if (activePage === "/admin/reports") {
-    content = <ReportsPage />;
   } else if (activePage === "/admin/settings") {
     content = <SettingsPage />;
   } else {

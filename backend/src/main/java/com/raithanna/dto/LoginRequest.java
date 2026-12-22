@@ -9,8 +9,9 @@ public class LoginRequest {
     @Pattern(regexp = "^[6-9]\\d{9}$", message = "Please enter a valid 10-digit mobile number")
     private String mobile;
 
-    @NotBlank(message = "OTP is required")
     private String otp;
+
+    private String password;
 
     private String role;
     private String vendorType;
@@ -22,6 +23,9 @@ public class LoginRequest {
 
     public String getOtp() { return otp; }
     public void setOtp(String otp) { this.otp = otp; }
+
+    public String getPassword() { return password; }
+    public void setPassword(String password) { this.password = password; }
 
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }

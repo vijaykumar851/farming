@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @source "./assets/pages/**/*.{js,jsx,ts,tsx}";
 
+#admin-password::-ms-reveal {
+  display: none;
+}
+
 .scroll-reveal {
   opacity: 0;
   transform: translateY(22px);

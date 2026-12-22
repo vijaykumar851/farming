@@ -14,6 +14,7 @@ import {
   Printer,
   Download,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 
 /* ==========================================================================
@@ -212,6 +213,7 @@ function TenantApplicationCard({
   onAccept,
   onNegotiate,
   onViewAgreement,
+  onDelete,
 }) {
   const [negotiateAppId, setNegotiateAppId] = useState(null);
   const [counterRent, setCounterRent] = useState('');
@@ -254,9 +256,19 @@ function TenantApplicationCard({
           </div>
         </div>
 
-        <span className="text-xs font-black px-3.5 py-1 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-200 self-start sm:self-auto shrink-0">
-          {applications.length} Tenant Application(s)
-        </span>
+        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+          <span className="text-xs font-black px-3.5 py-1 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-200">
+            {applications.length} Tenant Application(s)
+          </span>
+          <button
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-red-200 px-3 text-xs font-bold text-red-700 transition hover:bg-red-50"
+            onClick={onDelete}
+            type="button"
+          >
+            <Trash2 className="w-4 h-4" />
+            Delete
+          </button>
+        </div>
       </div>
 
       {/* Tenant Applications Received Section */}
@@ -399,6 +411,8 @@ export default function Landlord() {
   // Modals state
   const [showAddListingModal, setShowAddListingModal] = useState(false);
   const [selectedAgreement, setSelectedAgreement] = useState(null);
+  const [landPendingDelete, setLandPendingDelete] = useState(null);
+  const [deletingLandId, setDeletingLandId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
@@ -418,18 +432,15 @@ export default function Landlord() {
     leaseDuration: '',
     paymentFrequency: '',
 
-    // Priority 3: Legal Authority
-    legalAuthority: '',
-
-    // Priority 4: Soil Type, Soil Fertility, Road Access
+    // Priority 3: Soil Type, Soil Fertility, Road Access
     soilType: '',
     soilFertility: '',
     roadAccess: '',
 
-    // Priority 5: Lease Conditions
+    // Priority 4: Lease Conditions
     leaseConditions: '',
 
-    // Priority 6: Land Photos, Ownership Documents
+    // Priority 5: Land Photos, Ownership Documents
     photo: '',
     ownershipDocument: '',
 
@@ -534,7 +545,8 @@ export default function Landlord() {
         setNewLand((prev) => ({ ...prev, photo: uploadedUrl }));
       }
     } catch (err) {
-      alert('Unable to upload land photo: ' + (err?.message || 'Upload failed'));
+      const errorMessage = err?.response?.data?.message || err?.message || 'Upload failed';
+      alert('Unable to upload land photo: ' + errorMessage);
     }
   };
 
@@ -594,6 +606,33 @@ export default function Landlord() {
 
   const handleViewAgreement = (agreement) => {
     setSelectedAgreement(agreement);
+  };
+
+  const handleDeleteLandListing = async () => {
+    if (!landPendingDelete || deletingLandId) return;
+
+    const activeUser = currentUser || getCurrentUser();
+    const resolvedOwnerId = activeUser?.id ? String(activeUser.id) : ownerId;
+    if (!resolvedOwnerId) {
+      setError('Sign in again before deleting this land listing.');
+      setLandPendingDelete(null);
+      return;
+    }
+
+    const listingId = String(landPendingDelete.id);
+    setDeletingLandId(listingId);
+    try {
+      await landService.deleteOwnerLandListing(resolvedOwnerId, landPendingDelete.id);
+      setLandPendingDelete(null);
+      showToast('Farmland listing deleted successfully.');
+      await loadLands(activeUser);
+    } catch (err) {
+      console.error('Unable to delete the farmland listing:', err);
+      setError('Unable to delete this land listing. Please try again.');
+      setLandPendingDelete(null);
+    } finally {
+      setDeletingLandId('');
+    }
   };
 
   return (
@@ -661,8 +700,55 @@ export default function Landlord() {
               onAccept={handleAcceptApplication}
               onNegotiate={handleNegotiateApplication}
               onViewAgreement={handleViewAgreement}
+              onDelete={() => setLandPendingDelete(land)}
             />
           ))}
+        </div>
+      )}
+
+      {landPendingDelete && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !deletingLandId) {
+              setLandPendingDelete(null);
+            }
+          }}
+        >
+          <section
+            aria-describedby="delete-land-listing-description"
+            aria-labelledby="delete-land-listing-title"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            role="alertdialog"
+          >
+            <h2 className="text-xl font-bold text-[#183b27]" id="delete-land-listing-title">
+              Delete this farmland listing?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-gray-600" id="delete-land-listing-description">
+              Delete “{landPendingDelete.landName || 'this farmland listing'}”? It will be removed from the available listings. This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                autoFocus
+                className="min-h-10 rounded-xl border border-gray-300 px-4 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={Boolean(deletingLandId)}
+                onClick={() => setLandPendingDelete(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-red-700 px-4 text-sm font-bold text-white transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={Boolean(deletingLandId)}
+                onClick={handleDeleteLandListing}
+                type="button"
+              >
+                <Trash2 className="w-4 h-4" />
+                {deletingLandId ? 'Deleting…' : 'Delete listing'}
+              </button>
+            </div>
+          </section>
         </div>
       )}
 
@@ -874,52 +960,11 @@ export default function Landlord() {
               </div>
             </div>
 
-            {/* PRIORITY 3: Legal Authority */}
-            <div className="bg-amber-50/40 p-4 rounded-2xl border border-amber-200 space-y-3">
-              <div className="flex items-center justify-between pb-1 border-b border-amber-200/60">
-                <span className="text-xs font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-amber-700 text-white flex items-center justify-center text-[10px] font-bold">3</span>
-                  Legal Authority
-                </span>
-                <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
-                  Title & Ownership Status
-                </span>
-              </div>
-
-              <div className="text-xs">
-                <label className="block font-bold text-gray-800 mb-1">
-                  Legal Authority to Lease Out Land *
-                </label>
-                <select
-                  value={newLand.legalAuthority}
-                  onChange={(e) => setNewLand({ ...newLand, legalAuthority: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 font-semibold bg-white text-gray-900 focus:ring-2 focus:ring-amber-500 outline-none"
-                >
-                  <option value="">-- Select Legal Authority --</option>
-                  <option value="Sole Absolute Owner (Pattadar)">
-                    Sole Absolute Owner (Pattadar Title Holder)
-                  </option>
-                  <option value="Joint Family Title Holder (With Family NOC)">
-                    Joint Family Title Holder (With Family NOC)
-                  </option>
-                  <option value="Power of Attorney (POA) Holder">
-                    Registered General Power of Attorney (GPA / POA) Holder
-                  </option>
-                  <option value="Legal Heir / Succession Title Pending">
-                    Legal Heir / Succession Title Pending
-                  </option>
-                </select>
-                <p className="text-[11px] text-gray-500 mt-1">
-                  Confirms the legal standing of the lessor to enter into binding tenancy agreements on Raithanna.
-                </p>
-              </div>
-            </div>
-
-            {/* PRIORITY 4: Soil Type, Soil Fertility, Road Access */}
+            {/* PRIORITY 3: Soil Type, Soil Fertility, Road Access */}
             <div className="bg-emerald-50/30 p-4 rounded-2xl border border-emerald-200 space-y-3">
               <div className="flex items-center justify-between pb-1 border-b border-emerald-200/60">
                 <span className="text-xs font-black uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-emerald-700 text-white flex items-center justify-center text-[10px] font-bold">4</span>
+                  <span className="w-5 h-5 rounded-full bg-emerald-700 text-white flex items-center justify-center text-[10px] font-bold">3</span>
                   Soil Type, Soil Fertility & Road Access
                 </span>
                 <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
@@ -982,11 +1027,11 @@ export default function Landlord() {
               </div>
             </div>
 
-            {/* PRIORITY 5: Lease Conditions */}
+            {/* PRIORITY 4: Lease Conditions */}
             <div className="bg-purple-50/40 p-4 rounded-2xl border border-purple-200 space-y-3">
               <div className="flex items-center justify-between pb-1 border-b border-purple-200/60">
                 <span className="text-xs font-black uppercase tracking-wider text-purple-900 flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-purple-700 text-white flex items-center justify-center text-[10px] font-bold">5</span>
+                  <span className="w-5 h-5 rounded-full bg-purple-700 text-white flex items-center justify-center text-[10px] font-bold">4</span>
                   Lease Conditions
                 </span>
                 <span className="text-[10px] font-bold text-purple-800 bg-purple-100 px-2 py-0.5 rounded-full">
@@ -1008,11 +1053,11 @@ export default function Landlord() {
               </div>
             </div>
 
-            {/* PRIORITY 6: Land Photos, Ownership Documents */}
+            {/* PRIORITY 5: Land Photos, Ownership Documents */}
             <div className="bg-teal-50/40 p-4 rounded-2xl border border-teal-200 space-y-3">
               <div className="flex items-center justify-between pb-1 border-b border-teal-200/60">
                 <span className="text-xs font-black uppercase tracking-wider text-teal-900 flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-teal-700 text-white flex items-center justify-center text-[10px] font-bold">6</span>
+                  <span className="w-5 h-5 rounded-full bg-teal-700 text-white flex items-center justify-center text-[10px] font-bold">5</span>
                   Land Photos & Ownership Documents
                 </span>
                 <span className="text-[10px] font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">

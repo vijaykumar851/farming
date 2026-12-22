@@ -20,6 +20,9 @@ public class VendorServiceService {
     private VendorServiceRepository vendorServiceRepository;
 
     @Autowired
+    private CloudinaryService cloudinaryService;
+
+    @Autowired
     private MachineryRequestRepository machineryRequestRepository;
 
     public List<VendorService> getAllServices() {
@@ -79,11 +82,13 @@ public class VendorServiceService {
             service.setStatus("Active");
         }
         service.syncFields();
+        CloudinaryService.rejectInlineImageData(service.getImageUrl());
         return vendorServiceRepository.save(service);
     }
 
     public VendorService updateService(String id, VendorService updates) {
         VendorService existing = getServiceById(id);
+        String oldImageUrl = existing.getImageUrl();
 
         if (updates.getServiceType() != null && !updates.getServiceType().isBlank()) existing.setServiceType(updates.getServiceType().toUpperCase());
         if (updates.getTitle() != null) existing.setTitle(updates.getTitle());
@@ -114,7 +119,12 @@ public class VendorServiceService {
         if (updates.getVendorPhone() != null) existing.setVendorPhone(updates.getVendorPhone());
 
         existing.syncFields();
-        return vendorServiceRepository.save(existing);
+        CloudinaryService.rejectInlineImageData(existing.getImageUrl());
+        VendorService savedService = vendorServiceRepository.save(existing);
+        if (!java.util.Objects.equals(oldImageUrl, savedService.getImageUrl())) {
+            cloudinaryService.deleteImage(oldImageUrl);
+        }
+        return savedService;
     }
 
     public List<VendorService> saveServices(String serviceType, List<VendorService> services, String vendorId, String phone) {
@@ -146,6 +156,7 @@ public class VendorServiceService {
         VendorService existing = vendorServiceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Vendor service not found: " + id));
         vendorServiceRepository.delete(existing);
+        cloudinaryService.deleteImage(existing.getImageUrl());
     }
 
     public List<MachineryRequest> getAllMachineryRequests() {

@@ -3,7 +3,7 @@ services:
     build:
       context: ./backend
     env_file:
-      - ./.env.local
+      - ./backend/.env.local
     environment:
       PORT: "8080"
       JPA_DDL_AUTO: validate

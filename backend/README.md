@@ -27,3 +27,14 @@ Set `CLOUDINARY_API_SECRET` in the backend environment. The cloud name and API k
 
 The public `POST /api/help-complaints` endpoint accepts a name, 10-digit mobile number, topic, and message. Admins can review requests with `GET /api/help-complaints` and update their status with `PATCH /api/help-complaints/{id}/status` using `Open`, `In Review`, or `Resolved`. Before deploying with `JPA_DDL_AUTO=validate`, apply `docs/database/migrations/2026-12-22_create_help_complaints.sql` to the PostgreSQL database.
 
+## Docker Compose deployment
+
+From the repository root on the server:
+
+1. Install Docker Engine and the Docker Compose plugin. Create `backend/.env.local` from `backend/.env.example` and set `DATABASE_URL` (or `DB_URL` with `DB_USERNAME` and `DB_PASSWORD`), a unique `JWT_SECRET`, a strong `ADMIN_PASSWORD`, and `CLOUDINARY_API_SECRET`. Keep this file private; it is Git-ignored.
+2. Apply `backend/docs/database/migrations/2026-12-22_create_help_complaints.sql` to the PostgreSQL database configured in that file. The Compose service uses `JPA_DDL_AUTO=validate` and will not create missing tables.
+3. Point the `raithanna.com` DNS A/AAAA records to the server and allow inbound TCP ports 80 and 443. Caddy obtains and renews the HTTPS certificate automatically when the domain resolves publicly.
+4. Run `docker compose config -q`, then `docker compose up -d --build`. Check startup with `docker compose ps` and `docker compose logs -f backend caddy`.
+
+The Compose stack persists backend uploads and Caddy's certificate/configuration data in named volumes. Back up these volumes if the server stores files locally.
+
